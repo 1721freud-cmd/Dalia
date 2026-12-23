@@ -6,9 +6,11 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 function start(phase = "None") {
-  const env = { css: "", listeners: {}, bridge: {} };
+  const env = { css: "", listeners: {}, bridge: {}, tab: new Set(["active"]) };
+  const tab = { hasAttribute: (name) => env.tab.has(name) };
   const document = {
     adoptedStyleSheets: ["already there"],
+    querySelector: () => ({ querySelector: () => tab }),
     addEventListener: (type, listener) => { env.listeners[type] = listener; },
   };
   let first = null; // the page's sheet is the first one made
@@ -23,6 +25,11 @@ function start(phase = "None") {
     document,
     CSSStyleSheet,
     Element,
+    Image: class {},
+    MutationObserver: class {
+      constructor(changed) { env.tabChanged = changed; }
+      observe() {}
+    },
     setTimeout,
     window: { __daliaBridge: { subscribe: (type, listener) => { env.bridge[type] = listener; } } },
     fetch: async () => ({ ok: true, json: async () => phase }),
@@ -37,7 +44,7 @@ function video(insideHome) {
 
 test("hides the news and the unused tabs, and keeps the other style sheets", () => {
   const env = start();
-  for (const name of ["#activity-center", ".parties-background", "index_loading_div", ".invite-info-panel-container", ".achievement-token-container.empty", ".lobby-banner.local .position-icons-container", ".no-friends", "menu_item_TFT", "menu_item_navbar_demacia"]) assert.ok(env.css.includes(name));
+  for (const name of ["#activity-center", ".parties-background", "index_loading_div", ".invite-info-panel-container", ".custom-root .parties-invite-info-panel", ".achievement-token-container.empty", ".lobby-banner.local .position-icons-container", ".no-friends", "menu_item_TFT", "menu_item_navbar_demacia"]) assert.ok(env.css.includes(name));
   assert.ok(!env.css.includes("menu_item_navbar_league"));
   assert.strictEqual(env.document.adoptedStyleSheets.length, 2);
 });
@@ -81,4 +88,19 @@ test("the loader's notices are not shown", () => {
   const root = Object.assign(new Element(), { localName: "div", id: "pengu-root" }).attachShadow({ mode: "open" });
   assert.strictEqual(root.adoptedStyleSheets.length, 1);
   assert.ok(root.adoptedStyleSheets[0].css.includes("div:has(> style)"));
+});
+
+test("the background is blurred everywhere but on the LoL tab", () => {
+  const env = start();
+  const go = (...marks) => { env.tab = new Set(marks); env.tabChanged(); };
+  assert.ok(env.css.includes("/background.gif"));
+  go();
+  assert.ok(env.css.includes("/background-blur.gif"));
+  env.bridge["phase-change"]({ phase: "InProgress" });
+  assert.ok(env.css.includes("/background-blur-still.jpg"));
+  env.bridge["phase-change"]({ phase: "None" });
+  go("daliaLastActive"); // Dalia's menu open over the home screen
+  assert.ok(env.css.includes("/background.gif"));
+  go("active");
+  assert.ok(env.css.includes("/background.gif"));
 });
