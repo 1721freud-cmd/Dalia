@@ -35,4 +35,4 @@ El programa queda en `dist/Dalia/`.
 
 ## Legal
 
-Licencia MIT: ver [LICENSE](LICENSE). Dalia no está avalado por Riot Games ni afiliado a Riot Games. Riot no permite skins personalizadas que reproduzcan las suyas: usalo bajo tu responsabilidad, puede haber sanciones en la cuenta.
+Licencia MIT: ver [LICENSE](LICENSE). Dalia no está avalado por Riot Games ni afiliado a Riot Games. Riot no permite skins personalizadas que reproduzcan las suyas: usalo bajo tu responsabilidad.
