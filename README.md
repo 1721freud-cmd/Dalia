@@ -4,41 +4,41 @@
 
 <img src="./assets/icon.png" alt="Dalia" width="112" height="112">
 
-**Skins de League of Legends desde la selección de campeón.**
+**League of Legends skins, right from champion select.**
 
 </div>
 
-Dalia queda en la bandeja del sistema, agrega sus menús al cliente de League y aplica la skin que elegís cuando carga la partida. Solo vos ves la skin.
+Dalia stays in the system tray, adds its menus to the League client and applies the skin you choose when the game loads. Only you see the skin.
 
-## Qué hace
+## Features
 
-- **Skins y chromas** desde la selección de campeón.
-- **Aparecer desconectado** para tus amigos, en League y en el cliente de Riot.
-- **Aceptar partidas automáticamente**, un segundo después de que aparecen.
-- **Cliente limpio**: sin noticias, sin las pestañas de otros juegos y con la sala despejada.
-- **Fondo propio** en todo el cliente, desenfocado fuera del inicio para que se lean mejor los menús.
-- **Cliente ligero** y opción de cerrar el cliente mientras jugás.
+- **Skins and chromas** from champion select.
+- **Appear offline** to your friends, in League and in the Riot Client.
+- **Auto-accept matches**, one second after they pop up.
+- **Clean client**: no news, no tabs for other games and an uncluttered lobby.
+- **Custom background** across the whole client, blurred outside the home screen so menus are easier to read.
+- **Light client** and an option to close the client while you play.
 
-## Descargar
+## Download
 
-Bajá `Dalia.exe` de la [última versión](https://github.com/1721freud-cmd/Dalia/releases/latest). Es un solo archivo con todo lo necesario: no hay que instalar nada.
+Get `Dalia.exe` from the [latest release](https://github.com/1721freud-cmd/Dalia/releases/latest). It is a single file with everything it needs: there is nothing to install.
 
-Windows puede mostrar un aviso de "editor desconocido", porque el programa no está firmado.
+Windows may show an "unknown publisher" warning, because the program is not signed.
 
-## Uso
+## How to use
 
-1. Abrí `Dalia.exe` (pide permisos de administrador; tarda unos segundos) y dejala abierta mientras jugás.
-2. En la selección de campeón, pasá el mouse por la skin que querés.
-3. Las opciones están en la pestaña **DALIA** del cliente, al lado de **LOL**.
+1. Open `Dalia.exe` (it asks for administrator permission and takes a few seconds) and leave it running while you play.
+2. In champion select, hover over the skin you want.
+3. The options are in the client's **DALIA** tab, next to **LOL**.
 
-Si algo falla: clic derecho en el ícono de la bandeja y **Diagnose Dalia startup**. Ver [docs/troubleshooting.md](docs/troubleshooting.md).
+If something goes wrong: right-click the tray icon and choose **Diagnose Dalia startup**. See [docs/troubleshooting.md](docs/troubleshooting.md).
 
-## Compilar
+## Build
 
     python scripts/build_pyinstaller.py
 
-El programa queda en `dist/Dalia.exe`, un solo archivo, y en `dist/Dalia/`, como carpeta.
+The program is created as a single file, `dist/Dalia.exe`, and as a folder, `dist/Dalia/`.
 
 ## Legal
 
-Licencia MIT: ver [LICENSE](LICENSE). Dalia no está avalado por Riot Games ni afiliado a Riot Games. Riot no permite skins personalizadas que reproduzcan las suyas: usalo bajo tu responsabilidad.
+MIT License: see [LICENSE](LICENSE). Dalia is not endorsed by or affiliated with Riot Games. Riot does not allow custom skins that reproduce its own: use it at your own risk.
