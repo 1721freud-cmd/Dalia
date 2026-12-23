@@ -6,7 +6,9 @@
 
 **League of Legends skins, right from champion select.**
 
-<a href="https://github.com/1721freud-cmd/Dalia/blob/main/docs/demo.mp4"><img src="./docs/demo.jpg" alt="Watch the Dalia demo video" width="720"></a>
+<img src="./docs/demo.webp" alt="Dalia demo" width="720">
+
+[Download the full video with sound](https://github.com/1721freud-cmd/Dalia/raw/main/docs/demo.mp4)
 
 </div>
 
