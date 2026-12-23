@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const plugin = (name) =>
-  fs.readFileSync(path.join(__dirname, "..", "Pengu Loader", "plugins", name, "index.js"), "utf8");
+  fs.readFileSync(path.join(__dirname, "..", "Pengu Loader", "plugins", name, "index.js"), "utf8").replaceAll("\r\n", "\n");
 const cut = (source, start) => {
   const from = source.indexOf(start);
   assert.notStrictEqual(from, -1, start);

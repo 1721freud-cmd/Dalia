@@ -4,6 +4,7 @@
   const HIDDEN_CSS = `#activity-center,
   div[id^="index_loading_div"],
   .parties-view .parties-background,
+  .v2-banner-placeholder .placeholder-invited-container,
   .parties-view .invite-info-panel-container,
   .custom-root .parties-invite-info-panel,
   .parties-view .achievement-token-container.empty,
