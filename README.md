@@ -19,9 +19,16 @@ Dalia queda en la bandeja del sistema, agrega sus menús al cliente de League y 
 - **Fondo animado** en el inicio, la sala y la lista de amigos. Queda quieto durante la partida.
 - **Cliente ligero** y opción de cerrar el cliente mientras jugás.
 
+## Descargar
+
+1. Bajá `Dalia_Setup.exe` de la [última versión](https://github.com/1721freud-cmd/Dalia/releases/latest).
+2. Abrilo y seguí los pasos. Trae todo lo necesario.
+
+Windows puede mostrar un aviso de "editor desconocido", porque el instalador no está firmado.
+
 ## Uso
 
-1. Abrí `Dalia.exe` (pide permisos de administrador) y dejalo abierto mientras jugás.
+1. Abrí **Dalia** desde el menú Inicio (pide permisos de administrador) y dejala abierta mientras jugás.
 2. En la selección de campeón, pasá el mouse por la skin que querés.
 3. Las opciones están en la pestaña **DALIA** del cliente, al lado de **LOL**.
 
