@@ -2,8 +2,8 @@
 ; This creates a proper Windows installer that registers the app
 
 #define MyAppName "Dalia"
-#define MyAppVersion "1.6.3"
-#define MyAppVersionInfo "1.6.3.0"
+#define MyAppVersion "1.2"
+#define MyAppVersionInfo "1.2.0.0"
 #define MyAppPublisher "Dalia"
 #define MyAppExeName "Dalia.exe"
 #define MyAppDescription "Effortless skin changer for League of Legends"
