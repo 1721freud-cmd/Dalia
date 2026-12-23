@@ -3,6 +3,7 @@
  * @description A clean client from the moment it opens: the home screen without
  * its news, offers and video, the top bar without the TFT and Classic tabs, and
  * one moving background behind the home screen, the lobby and the friends list.
+ * The loading screen, with the loader's picture and name, is not shown.
  * The lobby has no Progress / Invited panel, and its players no banner behind
  * their icon and name, nor empty places for challenge tokens. The player's
  * own positions are only shown where they are chosen, next to Find Match. An empty friends list says nothing.
@@ -14,6 +15,7 @@
 
   // .parties-background: the map's landscape in the lobby and the game modes
   const HIDDEN_CSS = `#activity-center,
+  div[id^="index_loading_div"],
   .parties-view .parties-background,
   .parties-view .invite-info-panel-container,
   .parties-view .achievement-token-container.empty,

@@ -143,8 +143,6 @@
   }
 
   const INLINE_RULES = `
-    div[id^="index_loading_div"]:after { content: "Dalia" !important; }
-
     lol-uikit-navigation-item.menu_item_Golden\\ Dalia {
       position: relative;
     }
