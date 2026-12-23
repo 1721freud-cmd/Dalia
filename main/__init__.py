@@ -215,6 +215,8 @@ def _schedule_restart() -> bool:
             '    ping 127.0.0.1 -n 2 >NUL\n'
             '    goto wait\n'
             ')\n'
+            # The single-file .exe would reuse this one's unpacked folder, deleted by then
+            "set PYINSTALLER_RESET_ENVIRONMENT=1\n"
             f"{launch_cmd}\n"
             'del "%~f0" >NUL 2>&1\n'
             "exit\n"

@@ -717,7 +717,7 @@
       "click",
       (e) => {
         const lastActiveNavItem = document.querySelector(".main-nav-bar > * > lol-uikit-navigation-item[active]");
-        if (lastActiveNavItem) {
+        if (lastActiveNavItem && lastActiveNavItem !== navItem) {
           lastActiveNavItem.setAttribute("daliaLastActive", true);
         }
 

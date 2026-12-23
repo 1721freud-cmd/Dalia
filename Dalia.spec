@@ -15,6 +15,7 @@ LICENSE_DATA = [('LICENSE', '.')]
 
 # Collect all data files for packages that need them
 datas = list(LICENSE_DATA)
+datas += [('vendor/PenguLoader-1.1.6/LICENSE', 'Pengu Loader')]
 
 # Assets folder - verify and add entire directory
 import os
@@ -410,6 +411,26 @@ exe = EXE(
     entitlements_file=None,
     icon='assets/icon.ico',
     uac_admin=True,  # Request admin rights (required for injection)
+)
+
+# The download: the same program in one file, which unpacks itself to a temporary
+# folder each time it starts. It goes to dist/Dalia.exe
+single = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
+    [],
+    name='Dalia',
+    version=version_info,
+    debug=False,
+    strip=False,
+    upx=False,
+    console=False,
+    disable_windowed_traceback=False,
+    icon='assets/icon.ico',
+    uac_admin=True,
 )
 
 coll = COLLECT(

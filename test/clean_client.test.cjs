@@ -5,8 +5,8 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function start(phase = "None") {
-  const env = { css: "", listeners: {}, bridge: {}, tab: new Set(["active"]) };
+function start() {
+  const env = { css: "", listeners: {}, tab: new Set(["active"]) };
   const tab = { hasAttribute: (name) => env.tab.has(name) };
   const document = {
     adoptedStyleSheets: ["already there"],
@@ -31,8 +31,6 @@ function start(phase = "None") {
       observe() {}
     },
     setTimeout,
-    window: { __daliaBridge: { subscribe: (type, listener) => { env.bridge[type] = listener; } } },
-    fetch: async () => ({ ok: true, json: async () => phase }),
   });
   return Object.assign(env, { document });
 }
@@ -59,22 +57,6 @@ test("only the videos of the home screen are stopped", () => {
   assert.ok(!other.paused);
 });
 
-test("the background is still during a game and moves again after it", () => {
-  const env = start();
-  assert.ok(env.css.includes("background.gif"));
-  env.bridge["phase-change"]({ phase: "InProgress" });
-  assert.ok(env.css.includes("background-still.jpg") && !env.css.includes("background.gif"));
-  assert.ok(env.css.includes("#activity-center"), "the news stay hidden");
-  env.bridge["phase-change"]({ phase: "EndOfGame" });
-  assert.ok(env.css.includes("background.gif"));
-});
-
-test("a window made again during a game starts still", async () => {
-  const env = start("InProgress");
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(env.css.includes("background-still.jpg"));
-});
-
 test("only the lobby's players lose their banner", () => {
   const { Element } = start();
   const rootOf = (localName) => Object.assign(new Element(), { localName }).attachShadow({ mode: "open" });
@@ -93,14 +75,12 @@ test("the loader's notices are not shown", () => {
 test("the background is blurred everywhere but on the LoL tab", () => {
   const env = start();
   const go = (...marks) => { env.tab = new Set(marks); env.tabChanged(); };
-  assert.ok(env.css.includes("/background.gif"));
-  go();
-  assert.ok(env.css.includes("/background-blur.gif"));
-  env.bridge["phase-change"]({ phase: "InProgress" });
-  assert.ok(env.css.includes("/background-blur-still.jpg"));
-  env.bridge["phase-change"]({ phase: "None" });
-  go("daliaLastActive"); // Dalia's menu open over the home screen
-  assert.ok(env.css.includes("/background.gif"));
+  assert.ok(env.css.includes("/background.jpg"));
+  go(); // a lobby
+  assert.ok(env.css.includes("/background-blur.jpg"));
   go("active");
-  assert.ok(env.css.includes("/background.gif"));
+  assert.ok(env.css.includes("/background.jpg"));
+  go("daliaLastActive"); // Dalia's menu open over the home screen
+  assert.ok(env.css.includes("/background-blur.jpg"));
+  assert.ok(env.css.includes("#activity-center"), "the news stay hidden");
 });

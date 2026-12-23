@@ -16,19 +16,18 @@ Dalia queda en la bandeja del sistema, agrega sus menús al cliente de League y 
 - **Aparecer desconectado** para tus amigos, en League y en el cliente de Riot.
 - **Aceptar partidas automáticamente**, un segundo después de que aparecen.
 - **Cliente limpio**: sin noticias, sin las pestañas de otros juegos y con la sala despejada.
-- **Fondo animado** en el inicio, la sala y la lista de amigos. Queda quieto durante la partida.
+- **Fondo propio** en todo el cliente, desenfocado fuera del inicio para que se lean mejor los menús.
 - **Cliente ligero** y opción de cerrar el cliente mientras jugás.
 
 ## Descargar
 
-1. Bajá `Dalia_Setup.exe` de la [última versión](https://github.com/1721freud-cmd/Dalia/releases/latest).
-2. Abrilo y seguí los pasos. Trae todo lo necesario.
+Bajá `Dalia.exe` de la [última versión](https://github.com/1721freud-cmd/Dalia/releases/latest). Es un solo archivo con todo lo necesario: no hay que instalar nada.
 
-Windows puede mostrar un aviso de "editor desconocido", porque el instalador no está firmado.
+Windows puede mostrar un aviso de "editor desconocido", porque el programa no está firmado.
 
 ## Uso
 
-1. Abrí **Dalia** desde el menú Inicio (pide permisos de administrador) y dejala abierta mientras jugás.
+1. Abrí `Dalia.exe` (pide permisos de administrador; tarda unos segundos) y dejala abierta mientras jugás.
 2. En la selección de campeón, pasá el mouse por la skin que querés.
 3. Las opciones están en la pestaña **DALIA** del cliente, al lado de **LOL**.
 
@@ -38,7 +37,7 @@ Si algo falla: clic derecho en el ícono de la bandeja y **Diagnose Dalia startu
 
     python scripts/build_pyinstaller.py
 
-El programa queda en `dist/Dalia/`.
+El programa queda en `dist/Dalia.exe`, un solo archivo, y en `dist/Dalia/`, como carpeta.
 
 ## Legal
 

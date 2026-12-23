@@ -630,6 +630,13 @@
     const navItem = document.querySelector(".menu_item_Golden");
     if (navItem) {
       navItem.removeAttribute("active")
+      // Closed with a click on the tab itself: the bar marks it again after this
+      setTimeout(() => {
+        const lit = [...document.querySelectorAll(".main-navigation-menu-item[active]")];
+        if (settingsPanel || !lit.includes(navItem)) return;
+        navItem.removeAttribute("active");
+        if (lit.length === 1 && lastActiveNavItem) lastActiveNavItem.setAttribute("active", true);
+      }, 300);
     }
 
     // Restore last active item

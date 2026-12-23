@@ -158,7 +158,7 @@ Pengu Loader is vendored in `vendor/PenguLoader-1.1.6/` and built with Dalia.
 | `DALIA-HistoricMode` | The last skin used on each champion |
 | `DALIA-LightClient` | Makes the client lighter while Dalia runs: no transitions or blurred backgrounds, animations paused during games |
 | `DALIA-NoNotices` | Hides the client's "Your party is open" notice |
-| `DALIA-CleanClient` | Hides the home screen news, offers and video, and the TFT and Classic tabs, and puts one background behind the home screen, the lobby and the friends list; the lobby has no player banners, empty token places or Progress / Invited panel |
+| `DALIA-CleanClient` | Hides the home screen news, offers and video, and the TFT and Classic tabs, and puts one still background behind every screen, blurred on all but the home screen; the lobby has no player banners, empty token places or Progress / Invited panel |
 | `DALIA-SettingsPanel` | Dalia's settings: the injection threshold, Manage custom mods (adding, deleting and refreshing mods), Patch notes and the Troubleshooting panel |
 | `DALIA-I18n` | Translations, in `locales/<language>.json` |
 
