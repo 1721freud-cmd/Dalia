@@ -67,11 +67,17 @@
   bannerSheet.replaceSync(`.regalia-parties-v2-banner-backdrop {
     visibility: hidden !important;
   }`);
+  // The loader's notices ("League is now Unlocked!"): their box is the only one
+  // that holds a <style>
+  const noticeSheet = new CSSStyleSheet();
+  noticeSheet.replaceSync("div:has(> style) { display: none !important; }");
   const attachShadow = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function (options) {
     const root = attachShadow.call(this, options);
     if (this.localName === "lol-regalia-parties-v2-element") {
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, bannerSheet];
+    } else if (this.id === "pengu-root") {
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, noticeSheet];
     }
     return root;
   };

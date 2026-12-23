@@ -75,3 +75,10 @@ test("only the lobby's players lose their banner", () => {
   assert.ok(sheet.css.includes(".regalia-parties-v2-banner-backdrop"));
   assert.strictEqual(rootOf("lol-regalia-profile-v2-element").adoptedStyleSheets.length, 0);
 });
+
+test("the loader's notices are not shown", () => {
+  const { Element } = start();
+  const root = Object.assign(new Element(), { localName: "div", id: "pengu-root" }).attachShadow({ mode: "open" });
+  assert.strictEqual(root.adoptedStyleSheets.length, 1);
+  assert.ok(root.adoptedStyleSheets[0].css.includes("div:has(> style)"));
+});
