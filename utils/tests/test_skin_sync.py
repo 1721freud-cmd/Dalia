@@ -1,0 +1,528 @@
+import hashlib
+import json
+import tempfile
+import threading
+import time
+import unittest
+from concurrent.futures import Future
+from pathlib import Path
+from unittest.mock import patch
+
+from utils.download import github_rate_limit, skin_sync
+from utils.download.repo_downloader import RepoDownloader
+from utils.download.skin_sync import MANIFEST_URL, RAW_BASE, TREE_API_URL, SkinSync, blob_sha
+
+COMMIT = "c0ffee" * 6 + "abcd"
+
+
+def git_sha(data: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+class FakeResponse:
+    def __init__(self, status=200, body=b"", headers=None):
+        self.status_code = status
+        self.content = body
+        self.headers = headers or {}
+
+    @property
+    def text(self):
+        return self.content.decode("utf-8")
+
+    def json(self):
+        return json.loads(self.content)
+
+    def iter_content(self, chunk_size=1):
+        for i in range(0, len(self.content), chunk_size):
+            yield self.content[i:i + chunk_size]
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import requests
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class FakeGitHub:
+    """raw.githubusercontent.com for LeagueSkins: the manifest branch and the files by commit or main"""
+
+    def __init__(self, files):
+        self.files = dict(files)  # repo path -> content
+        self.etag = '"manifest-1"'
+        self.calls = []
+        self.manifest_status = 200
+        self.throttle_after = None  # answer 429 after this many file downloads
+        self.served = 0
+        self.wrong_content = set()
+        self.commit_gone = False
+        self.lock = threading.Lock()
+
+    def manifest(self):
+        files = [[path, git_sha(data), len(data)] for path, data in sorted(self.files.items())]
+        return json.dumps({"version": 1, "commit": COMMIT, "files": files}).encode()
+
+    def get(self, url, headers=None, stream=False, timeout=None):
+        self.calls.append(url)
+        headers = headers or {}
+        if url == MANIFEST_URL:
+            if self.manifest_status != 200:
+                return FakeResponse(self.manifest_status)
+            if headers.get("If-None-Match") == self.etag:
+                return FakeResponse(304)
+            return FakeResponse(200, self.manifest(), {"ETag": self.etag})
+        prefix_commit, prefix_main = f"{RAW_BASE}/{COMMIT}/", f"{RAW_BASE}/main/"
+        if url.startswith(prefix_commit) and self.commit_gone:
+            return FakeResponse(404)
+        for prefix in (prefix_commit, prefix_main):
+            if url.startswith(prefix):
+                from urllib.parse import unquote
+                path = unquote(url[len(prefix):])
+                with self.lock:  # the sync downloads from several threads
+                    if self.throttle_after is not None and self.served >= self.throttle_after:
+                        return FakeResponse(429)
+                    if path not in self.files:
+                        return FakeResponse(404)
+                    self.served += 1
+                data = self.files[path]
+                if path in self.wrong_content:
+                    data = b"tampered " + data
+                return FakeResponse(200, data)
+        return FakeResponse(404)
+
+    def downloads(self):
+        return [url for url in self.calls if url != MANIFEST_URL]
+
+
+class DownloadConcurrencyTests(unittest.TestCase):
+    def test_only_large_default_downloads_probe(self):
+        for workers, count in [(4, 127), (2, 200), (8, 200)]:
+            with self.subTest(workers=workers, count=count):
+                pacing = skin_sync._DownloadConcurrency(workers, count, 0)
+                pacing.observe(8, 1000, 40, False, 120)
+                self.assertEqual(pacing.maximum, workers)
+                self.assertEqual(pacing.limit, workers)
+
+    def test_probes_once_and_falls_back_when_six_is_not_faster(self):
+        pacing = skin_sync._DownloadConcurrency(4, 200, 0)
+        pacing.observe(2, 200, 8, False, 192)
+        self.assertEqual(pacing.limit, 4)
+        pacing.observe(5, 800, 24, False, 168)
+        self.assertEqual(pacing.limit, 6)
+        pacing.observe(10, 1100, 40, False, 128)
+        self.assertEqual(pacing.limit, 4)
+        pacing.observe(15, 2000, 40, False, 88)
+        self.assertEqual(pacing.limit, 4)
+
+    def test_keeps_six_on_a_faster_connection_until_an_error_or_retry(self):
+        pacing = skin_sync._DownloadConcurrency(4, 200, 0)
+        pacing.observe(5, 1000, 32, False, 168)
+        pacing.observe(10, 1400, 32, False, 136)
+        self.assertEqual(pacing.limit, 6)
+        pacing.observe(10.1, 100, 1, True, 135)
+        self.assertEqual(pacing.limit, 4)
+
+    def test_slow_or_flaky_start_does_not_increase_concurrency(self):
+        pacing = skin_sync._DownloadConcurrency(4, 200, 0)
+        pacing.observe(8, 500, 4, False, 196)
+        self.assertEqual(pacing.limit, 4)
+        pacing.observe(9, 500, 32, True, 164)
+        pacing.observe(16, 2000, 32, False, 132)
+        self.assertEqual(pacing.limit, 4)
+
+    def test_scheduler_starts_four_probes_six_and_drains_before_refill(self):
+        clock = 0.0
+        widths = []
+        calls = 0
+
+        class Executor:
+            def __init__(self, *, max_workers, thread_name_prefix):
+                self.max_workers = max_workers
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def submit(self, fn, *args):
+                future = Future()
+                future.set_result(fn(*args))
+                return future
+
+        def take_one(futures, *, return_when):
+            nonlocal clock
+            widths.append(len(futures))
+            clock += 0.2
+            first = next(iter(futures))
+            return {first}, set(futures) - {first}
+
+        def mock_download(*args):
+            nonlocal calls
+            calls += 1
+            if calls == 40:
+                sync._local.download_retried = True
+            return "ok", None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sync = SkinSync(lambda _: None, [], root)
+            local = root / "cached"
+            local.touch()
+            todo = [(str(i), local, "test-sha", 100) for i in range(160)]
+            with patch.object(skin_sync, "ThreadPoolExecutor", Executor), \
+                    patch.object(skin_sync, "wait", take_one), \
+                    patch.object(skin_sync.time, "monotonic", lambda: clock), \
+                    patch.object(sync, "_download", side_effect=mock_download):
+                result = sync.download(skin_sync.Manifest(None, {}), {"files": {}}, todo)
+
+        first_six = widths.index(6)
+        self.assertEqual(widths[0], 4)
+        self.assertTrue(all(n == 4 for n in widths[:first_six]))
+        self.assertEqual(max(widths), 6)
+        drop = widths.index(5, first_six)
+        self.assertTrue(all(n <= 4 for n in widths[drop + 1:]))
+        self.assertTrue(result.complete)
+        self.assertEqual(result.downloaded, 160)
+
+
+class SkinSyncTests(unittest.TestCase):
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.root = Path(temp_dir.name)
+        self.skins = self.root / "skins"
+        self.skins.mkdir()
+        self.github = FakeGitHub({
+            "skins/1/1001/1001.fantome": b"skin 1001",
+            "skins/1/1001/1001.png": b"preview",
+            "skins/1/1001/1002/1002.fantome": b"chroma 1002",
+            "classic/1/1001/1001.fantome": b"classic 1001",
+            "resources/en/skin_ids.json": b"{}",
+        })
+        self.downloader = RepoDownloader(target_dir=self.skins)
+        patcher = patch.object(SkinSync, "_session", lambda sync: self.github)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        no_wait = patch.object(skin_sync.time, "sleep")
+        no_wait.start()
+        self.addCleanup(no_wait.stop)
+
+    def synchronizer(self):
+        return SkinSync(
+            self.downloader._resolve_local_path,
+            [self.skins, self.downloader.classic_dir, self.downloader.resources_dir],
+            self.skins,
+            workers=2,
+        )
+
+    def sync(self):
+        return self.synchronizer().run()
+
+    def local(self, path):
+        return self.downloader._resolve_local_path(path)
+
+    def test_a_missing_library_is_downloaded_and_checked(self):
+        result = self.sync()
+
+        self.assertTrue(result.complete)
+        self.assertEqual(result.downloaded, 5)
+        for path, data in self.github.files.items():
+            self.assertEqual(self.local(path).read_bytes(), data, path)
+        self.assertTrue(all(f"/{COMMIT}/" in url for url in self.github.downloads()))  # pinned to the commit
+        self.assertEqual(self.local("classic/1/1001/1001.fantome").parent.parent.parent, self.root / "classic")
+
+    def test_an_unchanged_library_downloads_nothing(self):
+        self.sync()
+        self.github.calls.clear()
+
+        result = self.sync()
+
+        self.assertTrue(result.complete)
+        self.assertEqual(self.github.downloads(), [])
+        self.assertEqual(self.github.calls, [MANIFEST_URL])  # one request, answered 304
+
+    def test_only_the_files_that_changed_are_downloaded(self):
+        self.sync()
+        self.github.files["skins/1/1001/1001.fantome"] = b"skin 1001, 16.22"
+        self.github.files["skins/2/2001/2001.fantome"] = b"new skin"
+        self.github.etag = '"manifest-2"'
+        self.github.calls.clear()
+
+        result = self.sync()
+
+        self.assertEqual(result.downloaded, 2)
+        self.assertEqual(len(self.github.downloads()), 2)
+        self.assertEqual(self.local("skins/1/1001/1001.fantome").read_bytes(), b"skin 1001, 16.22")
+
+    def test_a_library_from_an_older_dalia_is_checked_once_not_downloaded(self):
+        for path, data in self.github.files.items():
+            self.local(path).parent.mkdir(parents=True, exist_ok=True)
+            self.local(path).write_bytes(data)
+
+        result = self.sync()
+
+        self.assertTrue(result.complete)
+        self.assertEqual(self.github.downloads(), [])
+
+    def test_a_file_whose_content_does_not_match_is_not_kept(self):
+        self.github.wrong_content.add("skins/1/1001/1001.fantome")
+        target = self.local("skins/1/1001/1001.fantome")
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"what was there")
+
+        result = self.sync()
+
+        self.assertFalse(result.complete)
+        self.assertEqual(result.failed, 1)
+        self.assertEqual(target.read_bytes(), b"what was there")
+
+    def test_a_throttled_sync_keeps_what_landed_and_resumes(self):
+        self.github.throttle_after = 2
+        first = self.sync()
+        self.assertFalse(first.complete)
+        self.assertTrue(first.throttled)
+        self.assertEqual(first.downloaded, 2)
+
+        self.github.throttle_after = None
+        self.github.calls.clear()
+        second = self.sync()
+
+        self.assertTrue(second.complete)
+        self.assertEqual(second.downloaded, 3)  # the two that landed are not fetched again
+        self.assertEqual(len(self.github.downloads()), 3)
+
+    def test_only_unmodified_files_owned_by_the_library_are_removed(self):
+        self.sync()
+        untracked = self.local("skins/9/9001/9001.fantome")
+        untracked.parent.mkdir(parents=True)
+        untracked.write_bytes(b"local only")
+        modified = "skins/1/1001/1001.png"
+        self.local(modified).write_bytes(b"local preview")
+        retired = "skins/1/1001/1002/1002.fantome"
+        del self.github.files[modified]
+        del self.github.files[retired]
+        self.github.etag = '"manifest-2"'
+
+        result = self.sync()
+
+        self.assertTrue(result.complete)
+        self.assertEqual(result.removed, 1)
+        self.assertEqual(untracked.read_bytes(), b"local only")
+        self.assertEqual(self.local(modified).read_bytes(), b"local preview")
+        self.assertFalse(self.local(retired).exists())
+        self.assertFalse(self.local(retired).parent.exists())
+        self.assertTrue((self.skins / skin_sync.STATE_FILE).exists())  # Dalia's own files stay
+
+    def test_an_incomplete_sync_preserves_files_until_a_complete_retry(self):
+        self.sync()
+        retired = "skins/1/1001/1002/1002.fantome"
+        new = "skins/2/2001/2001.fantome"
+        del self.github.files[retired]
+        self.github.files[new] = b"new skin"
+        self.github.wrong_content.add(new)
+        self.github.etag = '"manifest-2"'
+
+        failed = self.sync()
+
+        self.assertFalse(failed.complete)
+        self.assertEqual(failed.removed, 0)
+        self.assertEqual(self.local(retired).read_bytes(), b"chroma 1002")
+        self.github.wrong_content.clear()
+
+        retried = self.sync()
+
+        self.assertTrue(retried.complete)
+        self.assertEqual(retried.removed, 1)
+        self.assertFalse(self.local(retired).exists())
+        self.assertEqual(self.local(new).read_bytes(), b"new skin")
+
+    def test_a_file_an_incomplete_sync_downloaded_is_retired_once_dropped(self):
+        self.sync()
+        brief = "skins/2/2001/2001.fantome"
+        blocked = "skins/3/3001/3001.fantome"
+        self.github.files[brief] = b"briefly listed"
+        self.github.files[blocked] = b"blocked"
+        self.github.wrong_content.add(blocked)
+        self.github.etag = '"manifest-2"'
+        self.assertFalse(self.sync().complete)
+        self.assertTrue(self.local(brief).is_file())
+
+        del self.github.files[brief]
+        self.github.wrong_content.clear()
+        self.github.etag = '"manifest-3"'
+        result = self.sync()
+
+        self.assertTrue(result.complete)
+        self.assertFalse(self.local(brief).exists())
+        self.assertEqual(self.local(blocked).read_bytes(), b"blocked")
+
+    def test_a_listed_folder_dalia_does_not_sync_is_skipped(self):
+        self.github.files["tools/readme.txt"] = b"not Dalia's"
+
+        result = self.sync()
+
+        self.assertTrue(result.complete)
+        self.assertEqual(self.local("skins/1/1001/1001.fantome").read_bytes(), b"skin 1001")
+        self.assertNotIn(f"{RAW_BASE}/{COMMIT}/tools/readme.txt", self.github.calls)
+
+    def test_an_interrupted_manifest_fetch_cannot_reuse_the_wrong_listing(self):
+        self.sync()
+        synchronizer = self.synchronizer()
+        original = self.github.files.copy()
+        retired = "skins/1/1001/1002/1002.fantome"
+        del self.github.files[retired]
+        self.github.etag = '"manifest-2"'
+        # The process can exit after writing the manifest but before saving state.
+        synchronizer.fetch_manifest(synchronizer._load_state())
+        self.github.files = original
+        self.github.etag = '"manifest-1"'
+        self.github.calls.clear()
+
+        result = self.sync()
+
+        self.assertTrue(result.complete)
+        self.assertEqual(result.removed, 0)
+        self.assertTrue(self.local(retired).exists())
+        self.assertEqual(self.github.calls, [MANIFEST_URL, MANIFEST_URL])
+
+    def test_an_unresolvable_destination_prevents_cleanup(self):
+        self.sync()
+        retired = "skins/1/1001/1002/1002.fantome"
+        new = "skins/2/2001/2001.fantome"
+        del self.github.files[retired]
+        self.github.files[new] = b"new skin"
+        self.github.etag = '"manifest-2"'
+        synchronizer = self.synchronizer()
+        synchronizer.resolve = lambda path: None if path == new else self.local(path)
+
+        result = synchronizer.run()
+
+        self.assertFalse(result.complete)
+        self.assertEqual(result.pending, [new])
+        self.assertTrue(self.local(retired).is_file())
+
+    def test_folders_a_killed_sync_left_empty_are_removed_up_to_the_library(self):
+        self.sync()
+        left_empty = self.skins / "8" / "8001" / "8002"
+        left_empty.mkdir(parents=True)
+        del self.github.files["classic/1/1001/1001.fantome"]
+        self.github.etag = '"manifest-2"'
+
+        self.sync()
+
+        self.assertFalse((self.skins / "8").exists())
+        self.assertEqual(list(self.downloader.classic_dir.iterdir()), [])  # the library's own folder stays
+        self.assertTrue(self.local("skins/1/1001/1002/1002.fantome").exists())
+
+    def test_a_path_leaving_the_library_is_not_placed(self):
+        self.assertIsNone(self.local("skins/../../outside.fantome"))
+        self.assertIsNone(self.local("classic/../../outside.fantome"))
+        self.assertEqual(self.local("skins/1/1001/1001.fantome"), self.skins / "1" / "1001" / "1001.fantome")
+
+    def test_temp_files_left_by_a_killed_sync_are_swept(self):
+        self.sync()
+        partial = self.local("skins/1/1001/.1001.fantome.abc123.tmp")
+        state_temp = self.skins / ".skin_sync_state.json.x1y2z3.tmp"
+        partial.write_bytes(b"half a skin")
+        state_temp.write_bytes(b"{")
+        self.github.etag = '"manifest-2"'
+
+        self.sync()
+
+        self.assertFalse(partial.exists())
+        self.assertFalse(state_temp.exists())
+        self.assertTrue((self.skins / skin_sync.STATE_FILE).exists())
+        self.assertTrue((self.skins / skin_sync.MANIFEST_COPY).exists())
+        self.assertEqual(self.local("skins/1/1001/1001.fantome").read_bytes(), b"skin 1001")
+
+    def test_a_rewritten_commit_falls_back_to_main(self):
+        self.github.commit_gone = True
+
+        result = self.sync()
+
+        self.assertTrue(result.complete)
+        self.assertTrue(any(f"{RAW_BASE}/main/" in url for url in self.github.downloads()))
+
+    def test_without_a_manifest_the_tree_api_lists_the_library(self):
+        self.github.manifest_status = 404
+        tree = {"truncated": False, "tree": [
+            {"type": "blob", "path": path, "sha": git_sha(data), "size": len(data)}
+            for path, data in self.github.files.items()
+        ] + [{"type": "blob", "path": "README.md", "sha": "x", "size": 1}]}
+        with patch.object(skin_sync.github_rate_limit, "api_get", return_value=FakeResponse(200, json.dumps(tree).encode())) as api:
+            result = self.sync()
+
+        api.assert_called_once()
+        self.assertEqual(api.call_args.args[0], TREE_API_URL)
+        self.assertTrue(result.complete)
+        self.assertTrue(all(f"{RAW_BASE}/main/" in url for url in self.github.downloads()))
+
+    def test_no_listing_leaves_the_library_as_it_is(self):
+        self.github.manifest_status = 503
+        kept = self.local("skins/1/1001/1001.fantome")
+        kept.parent.mkdir(parents=True)
+        kept.write_bytes(b"skin")
+        with patch.object(skin_sync.github_rate_limit, "api_get", return_value=None):
+            self.assertIsNone(self.sync())
+            self.assertFalse(self.downloader.download_incremental_updates())
+
+        self.assertTrue(kept.exists())
+
+    def test_a_listing_without_skins_never_empties_the_library(self):
+        self.github.files = {"resources/en/skin_ids.json": b"{}"}
+        kept = self.local("skins/1/1001/1001.fantome")
+        kept.parent.mkdir(parents=True)
+        kept.write_bytes(b"skin")
+        with patch.object(skin_sync.github_rate_limit, "api_get", return_value=None):
+            self.assertIsNone(self.sync())
+
+        self.assertTrue(kept.exists())
+
+    def test_blob_sha_is_gits(self):
+        path = self.root / "file"
+        path.write_bytes(b"hello\n")
+        self.assertEqual(blob_sha(path), "ce013625030ba8dba906f756967f9e9ca394464a")  # git hash-object
+
+
+class RateLimitTests(unittest.TestCase):
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        state = Path(temp_dir.name) / "github_api_limit.json"
+        patcher = patch.object(github_rate_limit, "_state_file", return_value=state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_rate_limit_refusal_blocks_calls_until_its_reset(self):
+        reset = int(time.time()) + 600
+        github_rate_limit.note_response(FakeResponse(403, headers={
+            "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset),
+        }))
+
+        self.assertFalse(github_rate_limit.api_allowed())
+        self.assertAlmostEqual(github_rate_limit.blocked_until(), reset, delta=1)
+        with patch("requests.get") as get:
+            self.assertIsNone(github_rate_limit.api_get("https://api.github.com/x"))
+        get.assert_not_called()
+
+    def test_other_refusals_block_nothing(self):
+        github_rate_limit.note_response(FakeResponse(403, headers={"X-RateLimit-Remaining": "42"}))
+        github_rate_limit.note_response(FakeResponse(404))
+
+        self.assertTrue(github_rate_limit.api_allowed())
+
+    def test_a_429_without_a_time_waits_the_default(self):
+        github_rate_limit.note_response(FakeResponse(429))
+
+        self.assertAlmostEqual(
+            github_rate_limit.blocked_until() - time.time(), github_rate_limit.DEFAULT_BACKOFF_S, delta=5,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

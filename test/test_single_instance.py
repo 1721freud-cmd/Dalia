@@ -1,0 +1,56 @@
+
+import ctypes
+import sys
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+from main.core import lockfile
+from main.core.state import get_app_state
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows mutexes")
+class SingleInstanceTests(unittest.TestCase):
+    def isolate_from_this_pc(self, tag: str, state_dir: Path) -> None:
+        """Never this PC's running Dalia, nor its state folder."""
+        for patcher in (
+            patch.object(lockfile, "SINGLE_INSTANCE_MUTEX_NAME", rf"Local\DaliaTest-{tag}"),
+            patch.object(lockfile, "get_state_dir", return_value=state_dir),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        tag = uuid.uuid4().hex
+        self.mutex_name = rf"Local\DaliaTest-{tag}"
+        self.isolate_from_this_pc(tag, Path(temp_dir.name))
+        patcher = patch.object(lockfile.atexit, "register")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        app_state = get_app_state()
+        previous = app_state.mutex_handle
+
+        def restore():
+            if app_state.mutex_handle and app_state.mutex_handle != previous:
+                ctypes.windll.kernel32.CloseHandle(app_state.mutex_handle)
+            app_state.mutex_handle = previous
+
+        self.addCleanup(restore)
+
+    def test_a_running_dalia_is_another_instance(self):
+        running = ctypes.windll.kernel32.CreateMutexW(None, False, self.mutex_name)
+        self.assertTrue(running)
+        try:
+            self.assertFalse(lockfile.create_single_instance_mutex())
+        finally:
+            ctypes.windll.kernel32.CloseHandle(running)
+
+        self.assertTrue(lockfile.create_single_instance_mutex(), "once it is closed")
+
+
+if __name__ == "__main__":
+    unittest.main()
