@@ -6,6 +6,8 @@
 
 **League of Legends skins, right from champion select.**
 
+<a href="https://github.com/1721freud-cmd/Dalia/blob/main/docs/demo.mp4"><img src="./docs/demo.jpg" alt="Watch the Dalia demo video" width="720"></a>
+
 </div>
 
 Dalia stays in the system tray, adds its menus to the League client and applies the skin you choose when the game loads. Only you see the skin.
