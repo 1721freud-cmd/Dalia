@@ -1,16 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Mod storage service
-Handles mods organized by category: skins, maps, fonts, announcers, others
-
-A mod is stored as an archive, as it is: a .fantome, .zip or .modpkg is kept
-as it came (the injection reads each as it is).
-Its preview image and description sit beside it under its name (<name>.png / <name>.webp,
-<name>.txt). Mods stored as folders by an earlier Dalia are packed into
-archives once, when Dalia starts (convert_folder_mod).
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -50,12 +37,6 @@ _INFO_KEY = "meta/info.json"
 _PREVIEW_IMAGES = (("META/image.png", ".png"), ("META/image.webp", ".webp"))
 
 def _folder_file_sizes(folder: Path) -> dict[str, int]:
-    """{relative path: size} of every file under *folder*.
-
-    Raises OSError for anything it cannot read: Path.rglob skips a folder it
-    may not list, and a mod folder an earlier Dalia created can be readable
-    by its own account only (tempfile.mkdtemp's owner-only access).
-    """
     def fail(error: OSError) -> None:
         raise error
 
@@ -68,13 +49,10 @@ def _folder_file_sizes(folder: Path) -> dict[str, int]:
 
 
 def _occupied(path: Path) -> bool:
-    """Whether something (a link included, even a broken one) is at *path*."""
     return path.exists() or path.is_symlink()
 
 
 def _check_packed(archive: Path, expected: dict[str, int], added_metadata: bool) -> None:
-    """Raise unless *archive* holds exactly the files *expected* lists, at
-    their sizes: the folder is removed once its archive replaces it."""
     with zipfile.ZipFile(archive) as packed:
         held = {info.filename: info.file_size for info in packed.infolist() if not info.is_dir()}
     if added_metadata:
@@ -86,16 +64,11 @@ def _check_packed(archive: Path, expected: dict[str, int], added_metadata: bool)
 
 
 def _remove_sidecar_file(sidecar: Path) -> None:
-    """Remove a mod's image or description beside the manifest; a folder of
-    that name is another mod ("Example.txt") and stays."""
     if sidecar.is_file():
         safe_remove_entry(sidecar)
 
 
 class AddedMod(NamedTuple):
-    """A mod the user added, as the add left it: identity_path is where its
-    identity points (SavedMod.path), its archive while Dalia holds it."""
-
     identity_path: Path
     name: str
     nothing_added: bool = False
@@ -103,8 +76,6 @@ class AddedMod(NamedTuple):
 
 @dataclass(frozen=True)
 class SkinModEntry:
-    """A saved skin mod as a champion's listing shows it."""
-
     champion_id: Optional[int]
     skin_id: int
     mod_name: str
@@ -118,23 +89,12 @@ class SkinModEntry:
 
 
 class ModStorageService:
-    """Service exposing the on-disk mods hierarchy."""
-
     CHAMPION_LIST_CACHE_SECONDS = 0.75
-    # MAX_PATH is 260 including the terminating null character, so keep the
-    # visible path at 259 characters or fewer for legacy Windows APIs.
     MAX_WINDOWS_PATH_LENGTH = 259
-    # A stored mod's name is also its file name in the injection's mods
-    # folder, which sits about as deep as the mods storage
     MAX_MOD_NAME_LENGTH = 120
-    # Keep temporary paths short on Windows: a .modpkg (or an archive without
-    # META/info.json) is unpacked there before it is packed into a .fantome.
     IMPORT_TEMP_PREFIX = ".rose-import-"
-    # A folder being packed into an archive (convert_folder_mod)
     CONVERT_TEMP_PREFIX = ".rose-convert-"
-    # How Dalia stores a mod
     ARCHIVE_SUFFIX = saved_manifest.ARCHIVE_SUFFIX
-    # Beside a stored archive, under its name
     IMAGE_SIDECAR_SUFFIXES = (".png", ".webp")
     DESCRIPTION_SIDECAR_SUFFIX = ".txt"
     MAX_MOD_IMAGE_BYTES = 5 * 1024 * 1024
@@ -167,17 +127,6 @@ class ModStorageService:
         self._ensure_mods_root_layout()
 
     def _choose_archive_destination(self, parent_dir: Path, base_name: str) -> tuple[str, Path]:
-        """Choose a unique mod name for an archive stored in *parent_dir* and
-        return it with the archive's path (<parent_dir>/<name>.fantome).
-
-        A name is taken by a stored mod (archive or folder), a saved mod's
-        manifest entry, or the image and description beside it under that
-        name.
-
-        A long name is truncated only as much as Windows' traditional
-        260-character path limit needs, then the normal `` (2)`` collision
-        suffixes are added.
-        """
         max_name_length = min(
             self.MAX_MOD_NAME_LENGTH,
             self.MAX_WINDOWS_PATH_LENGTH - len(str(parent_dir)) - 1 - len(self.ARCHIVE_SUFFIX),
@@ -226,15 +175,6 @@ class ModStorageService:
         skin: bool = True,
         map_id: Optional[int] = None,
     ) -> AddedMod:
-        """Store one user-selected mod archive in *parent_dir*
-        (_write_stored_archive), its preview image beside it, and register it
-        in the folder's manifest. Nothing it wrote stays when a step fails.
-
-        A custom skin (*skin*) gets the user's *targets*, the sha256 of the
-        file picked (what party mode shares, and matches a friend's copy by)
-        and its archive's index (archive_index_hash: what a renamed skin is
-        found by), never a hash of its content, which read it whole. The same
-        mod added again is another mod, "Name (2)"."""
         source = Path(source_path).expanduser()
         if not source.is_file():
             raise FileNotFoundError(f"Mod file not found: {source}")
@@ -274,15 +214,6 @@ class ModStorageService:
         return AddedMod(target, mod_name)
 
     def _write_stored_archive(self, source: Path, dest: Path, mod_name: str) -> None:
-        """Write at *dest* the archive stored for the mod archive *source*.
-
-        A .fantome or .zip that names its mod (META/info.json) is stored as
-        it came, after the checks an extraction makes, whatever its
-        compression. So is a .modpkg (Dalia reads it from its table of
-        contents: ModFiles, and the injection its layers), after the checks
-        unpacking it makes. An archive without META/info.json is unpacked and
-        packed into a .fantome.
-        """
         if source.suffix.lower() == MODPKG_SUFFIX:
             check_modpkg(source)
             shutil.copyfile(source, dest)
@@ -306,12 +237,9 @@ class ModStorageService:
                 raise ValueError("The selected mod archive contains no files")
             write_fantome_zip(unpacked_dir, dest, metadata=True, name=mod_name)
 
-    # Larger previews are not copied out of an archive (a broken or odd mod)
     MAX_SIDECAR_IMAGE_BYTES = 32 * 1024 * 1024
 
     def _write_image_sidecar(self, archive: Path) -> Optional[Path]:
-        """Copy the archive's preview image beside it, for the mods UI, and
-        return it."""
         try:
             with ModFiles(archive) as files:
                 for member, suffix in _PREVIEW_IMAGES:
@@ -330,8 +258,6 @@ class ModStorageService:
 
     @classmethod
     def sidecar_paths(cls, stored: Path) -> list[Path]:
-        """The files beside a stored archive that belong to it (preview image,
-        description); none for a folder, which holds its own."""
         if stored.is_dir():
             return []
         return [
@@ -340,16 +266,12 @@ class ModStorageService:
         ]
 
     def saved_mods(self, kind: Optional[str] = None) -> List[SavedMod]:
-        """Every saved mod (of *kind*: "skins" or a category)."""
         return saved_manifest.iter_saved_mods(self.mods_root, kind)
 
     def saved_mod(self, relative_path: str) -> Optional[SavedMod]:
-        """The saved mod known as *relative_path* (manifest.find_saved_mod)."""
         return saved_manifest.find_saved_mod(self.mods_root, relative_path)
 
-    # -- mods stored as folders ------------------------------------------------
     def folder_mods(self) -> List[Path]:
-        """The mods stored as folders, before Dalia kept archives."""
         parents = []
         try:
             parents.extend(child for child in self.skins_dir.iterdir() if child.is_dir())
@@ -370,9 +292,6 @@ class ModStorageService:
         return folders
 
     def _recover_conversions(self, parent: Path) -> None:
-        """Finish or undo a conversion Dalia was stopped in the middle of, and
-        remove the archive an import stopped in the middle of was writing
-        (Dalia starts before any import)."""
         try:
             leftovers = [
                 entry for entry in parent.iterdir()
@@ -389,34 +308,22 @@ class ModStorageService:
                 name = entry.name[len(self.CONVERT_TEMP_PREFIX):-len(".old")]
                 original = parent / name
                 if (parent / f"{name}{self.ARCHIVE_SUFFIX}").is_file():
-                    safe_remove_entry(entry)  # the archive replaced it
+                    safe_remove_entry(entry)
                 elif not original.exists():
                     try:
-                        entry.rename(original)  # stopped before the archive was in place
+                        entry.rename(original)
                     except OSError as exc:
                         log.warning(f"[MODS] Could not restore the mod folder {name}: {exc}")
 
     @classmethod
     def _set_aside_by_a_repair(cls, entry: Path) -> bool:
-        """Whether *entry* is a mod folder an earlier Dalia's repair set aside
-        (under an import's temporary name): it may be the mod's only copy."""
         return entry.name.startswith(cls.IMPORT_TEMP_PREFIX)
 
     def convert_folder_mod(self, folder: Path) -> Optional[Path]:
-        """Pack a mod stored as a folder into the archive Dalia stores now, and
-        return it (None when an archive already has its name).
-
-        The archive holds the folder's files as they are (the same content
-        hash for a friend's copy, see party.discovery.custom_mods); its
-        preview image and description are copied beside it. The folder is
-        renamed out of the way before the archive takes its place, so a Dalia
-        stopped in the middle finds one or the other (_recover_conversions).
-        """
         archive = folder.with_name(f"{folder.name}{self.ARCHIVE_SUFFIX}")
         if archive.exists():
             log.warning(f"[MODS] {folder.name} stays a folder: {archive.name} already exists")
             return None
-        # Raises for a folder Dalia cannot read: never taken for an empty one
         expected = _folder_file_sizes(folder)
         if not expected:
             log.info(f"[MODS] {folder.name} holds no files: left as it is")
@@ -458,18 +365,9 @@ class ModStorageService:
         return archive
 
     def _ensure_mods_root_layout(self) -> None:
-        """
-        Ensure `%LOCALAPPDATA%\\Rose\\mods` contains only the expected root category folders.
-
-        - Creates missing category folders.
-        - Removes *extra* root-level folders not in our category list.
-          (Does not touch files and does not touch subfolders within valid categories.)
-        """
-        # Create expected root category folders
         for category in self.ROOT_CATEGORIES:
             (self.mods_root / category).mkdir(parents=True, exist_ok=True)
 
-        # Remove unknown root-level directories
         try:
             for entry in self.mods_root.iterdir():
                 if not entry.is_dir():
@@ -479,9 +377,9 @@ class ModStorageService:
                 try:
                     shutil.rmtree(entry, ignore_errors=True)
                     log.info("[ModStorage] Removed unknown mods category folder: %s", entry)
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     log.warning("[ModStorage] Failed to remove unknown mods folder %s: %s", entry, exc)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("[ModStorage] Failed to scan mods root %s: %s", self.mods_root, exc)
 
     @property
@@ -492,7 +390,6 @@ class ModStorageService:
         return self.skins_dir / str(skin_id)
 
     def get_champion_dir(self, champion_id: int | str) -> Path:
-        """Return the single skin-mod directory for a champion."""
         champion_id_int = self._to_int(champion_id)
         if champion_id_int is None:
             raise ValueError(f"Invalid champion ID: {champion_id}")
@@ -504,8 +401,6 @@ class ModStorageService:
         skin_ids: object,
         mod_name: Optional[str] = None,
     ) -> Path:
-        """Persist the user's manual targets for a champion's folder (its
-        default) or for one of its mods, by name."""
         champion_id_int = self._to_int(champion_id)
         if champion_id_int is None or champion_id_int <= 0:
             raise ValueError(f"Invalid champion ID: {champion_id}")
@@ -528,9 +423,6 @@ class ModStorageService:
         mod_name: Optional[str] = None,
         relative_path: Optional[str] = None,
     ) -> str:
-        """Give a champion's saved mod, known by its identity (*relative_path*)
-        or by its name in the champion's folder, the name the UI shows. Its
-        manifest entry alone changes, so saved selections still find it."""
         champion_id_int = self._to_int(champion_id)
         if champion_id_int is None or champion_id_int <= 0:
             raise ValueError(f"Invalid champion ID: {champion_id}")
@@ -547,7 +439,6 @@ class ModStorageService:
         mod_name: str,
         display_name: str,
     ) -> str:
-        """Give a category's saved mod, known by its name, the name the UI shows."""
         if category not in self.MOD_CATEGORIES:
             raise ValueError(f"Unsupported mod category: {category}")
         if not mod_name:
@@ -572,9 +463,6 @@ class ModStorageService:
         source_path: str | Path,
         skin_ids: object,
     ) -> AddedMod:
-        """Add one user-selected mod archive to its champion's folder,
-        targeting *skin_ids* (_add_archive): party mode shares the hash of
-        the file as it was picked."""
         champion_id_int = self._to_int(champion_id)
         if champion_id_int is None or champion_id_int <= 0:
             raise ValueError(f"Invalid champion ID: {champion_id}")
@@ -585,7 +473,6 @@ class ModStorageService:
 
     @staticmethod
     def manifest_entry(mod_path: Path) -> Optional[Mapping[str, object]]:
-        """A stored custom skin's entry in its folder's manifest (None when it has none)."""
         skin = saved_manifest.stored_skin(mod_path)
         return skin.metadata if skin is not None else None
 
@@ -597,13 +484,9 @@ class ModStorageService:
         return any(part in {".", ".."} for part in name.split("/"))
 
     def _delete_saved_mod(self, mod: SavedMod) -> bool:
-        """Delete a saved mod: its manifest entry, Dalia's copy, and the image
-        and description beside the manifest."""
         stored = mod.dalia_copy
         staged = None
         if stored is not None and _occupied(stored):
-            # Moving on the same volume checks that the mod can be removed
-            # while keeping a copy to restore if the manifest write fails.
             folder = Path(tempfile.mkdtemp(prefix=".rose-delete-", dir=stored.parent))
             staged = folder / stored.name
             try:
@@ -639,8 +522,6 @@ class ModStorageService:
         mod_name: Optional[str] = None,
         relative_path: Optional[str] = None,
     ) -> bool:
-        """Delete one saved mod of a champion, known by its identity
-        (*relative_path*) or by its name in the champion's folder."""
         champion_id_int = self._to_int(champion_id)
         if champion_id_int is None or champion_id_int <= 0:
             raise ValueError(f"Invalid champion ID: {champion_id}")
@@ -661,10 +542,6 @@ class ModStorageService:
         relative_path: str,
         image_data: bytes | Path,
     ) -> Path:
-        """Atomically add or replace a skin mod's preview image where the
-        listing reads it (SavedMod.image_paths): a mod stored as a folder
-        holds it (META/image.png), an archive has it beside the manifest
-        under its name, as the archive stays as it was added."""
         champion_id_int = self._to_int(champion_id)
         if champion_id_int is None or champion_id_int <= 0:
             raise ValueError(f"Invalid champion ID: {champion_id}")
@@ -717,7 +594,6 @@ class ModStorageService:
             return image_path
 
     def delete_category_mod(self, category: str, mod_name: str) -> bool:
-        """Delete one saved mod of a category, known by its name."""
         if category not in self.MOD_CATEGORIES:
             raise ValueError(f"Unsupported mod category: {category}")
         if not mod_name:
@@ -732,14 +608,11 @@ class ModStorageService:
         source_path: str | Path,
         map_id: Optional[int] = None,
     ) -> AddedMod:
-        """Add one user-selected mod archive to a category's folder (_add_archive).
-        *map_id*: the map a map mod is for."""
         if category not in self.MOD_CATEGORIES:
             raise ValueError(f"Unsupported mod category: {category}")
         return self._add_archive(source_path, self.mods_root / category, skin=False, map_id=map_id)
 
     def list_mods_for_skin(self, skin_id: int | str) -> List[SkinModEntry]:
-        """Return mods for a skin, including champion-level target metadata."""
         skin_id_int = self._to_int(skin_id)
         if skin_id_int is None:
             return []
@@ -753,9 +626,6 @@ class ModStorageService:
         ]
 
     def list_mods_for_champion(self, champion_id: int | str) -> List[SkinModEntry]:
-        """The skin mods saved for a champion (its folder, and the per-skin
-        folders of older Dalias), as their manifests list them: no mod file is
-        opened. Kept a moment: hovering skins lists them again and again."""
         champion_id_int = self._to_int(champion_id)
         if champion_id_int is None or champion_id_int <= 0:
             return []
@@ -788,14 +658,10 @@ class ModStorageService:
         return bool(self.list_mods_for_skin(skin_id))
 
     def categories_with_mods(self) -> List[str]:
-        """Root categories holding at least one saved mod, in menu order."""
         kinds = {mod.kind for mod in self.saved_mods()}
         return [category for category in self.ROOT_CATEGORIES if category in kinds]
 
     def list_mods_for_category(self, category: str) -> List[dict]:
-        """The mods saved in a category, as its manifest lists them (no mod
-        file is opened): id and path (the mod's identity), name, displayName,
-        updatedAt, description and missing (its source's plugin_fields)."""
         if category not in self.MOD_CATEGORIES:
             return []
         with self._storage_lock:
@@ -815,9 +681,6 @@ class ModStorageService:
 
     @staticmethod
     def map_of(mod: SavedMod) -> Optional[int]:
-        """The map a saved map mod is for: the one picked when it was added,
-        else the one its own files are for (a mod added by an older Dalia, or
-        dropped in the folder), else None."""
         picked = mod.metadata.get(saved_manifest.MAP_ID)
         if isinstance(picked, int) and not isinstance(picked, bool):
             return picked
@@ -839,9 +702,6 @@ class ModStorageService:
 
     @classmethod
     def _read_mod_description(cls, mod: SavedMod) -> Optional[str]:
-        """A saved mod's description: a mod stored as a folder holds it, an
-        archive has it beside the manifest, under its name
-        (SavedMod.own_folder)."""
         folder = mod.own_folder
         if folder is not None:
             description_file = folder / "description.txt"

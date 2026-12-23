@@ -13,8 +13,6 @@ SPIRIT_BLOSSOM = 69009
 
 
 class LoadoutCountdownTests(unittest.TestCase):
-    """The injection takes the selection at the threshold of the loadout countdown"""
-
     def setUp(self):
         self.state = SharedState()
         self.state.phase = 'FINALIZATION'
@@ -44,7 +42,7 @@ class LoadoutCountdownTests(unittest.TestCase):
 
         def inject_then_change(*_):
             self.state.last_hover_written = True
-            self.state.last_hovered_skin_id = CASSIOPEIA_BASE + 20  # picked right after
+            self.state.last_hovered_skin_id = CASSIOPEIA_BASE + 20
 
         self.ticker.injection_trigger.trigger_injection.side_effect = inject_then_change
         self.ticker.run()

@@ -1,13 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Skin injector.
-
-Resolves the chosen skin from the stored library, prepares it, and hands it
-to the injection backend (injection.core.backend, WadAlign), which patches
-the game's WADs on disk.
-"""
-
 import time
 import shutil
 from pathlib import Path
@@ -29,70 +19,52 @@ log = get_logger()
 
 
 class SkinInjector:
-    """Prepares a skin and applies it through the injection backend."""
-
-    # The player paused Dalia: nothing is applied until they resume it
     paused = False
 
     def __init__(self, mods_dir: Path = None, zips_dir: Path = None, game_dir: Optional[Path] = None,
                  map_id_source: Optional[Callable[[], Optional[int]]] = None):
-        # Use user data directory for mods and skins to avoid permission issues
         self.mods_dir = mods_dir or get_injection_dir() / "mods"
         self.zips_dir = zips_dir or get_skins_dir()
 
-        # Initialize managers
         self.config_manager = ConfigManager()
         self.game_detector = GameDetector(self.config_manager)
 
-        # Only detect if game_dir not provided - never use invalid fallback paths
         if game_dir is not None:
             self.game_dir = game_dir
-            # If game_dir provided, try to detect client_dir
             _, self.client_dir = self.game_detector.detect_paths()
         else:
             self.game_dir, self.client_dir = self.game_detector.detect_paths()
 
-        # Create directories if they don't exist
         self.mods_dir.mkdir(parents=True, exist_ok=True)
         self.zips_dir.mkdir(parents=True, exist_ok=True)
 
-        # Resolvers for the stored skin library
         self.zip_resolver = ZipResolver(self.zips_dir)
-        # Rift Classic skins (LeagueSkins' classic/ folder, keyed by Classic champion IDs)
         self.classic_dir = get_classic_skins_dir()
         self.classic_resolver = ZipResolver(self.classic_dir)
         self.mod_manager = ModManager(self.mods_dir)
 
-        # The backend that applies prepared mods to the game
         self.backend = WadAlignBackend(self.game_dir, map_id_source)
 
-        # Store last injection timing data
         self.last_injection_timing = None
 
     def _resolve_zip(self, zip_arg: str, chroma_id: int = None, skin_name: str = None, champion_name: str = None, champion_id: int = None, classic: bool = False) -> Optional[Path]:
-        """Resolve a ZIP by name or path with fuzzy matching (from the Classic library in Rift Classic)"""
         if classic:
             zip_arg, chroma_id, champion_id = self._classic_library_ids(zip_arg, chroma_id, champion_id)
             return self.classic_resolver.resolve_zip(zip_arg, chroma_id, zip_arg, champion_name, champion_id)
         return self.zip_resolver.resolve_zip(zip_arg, chroma_id, skin_name, champion_name, champion_id)
 
     def _classic_library_ids(self, skin_name: str, chroma_id: Optional[int], champion_id: Optional[int]):
-        """The names the Classic library stores a skin under: champions under their
-        Classic ID, each skin under the regular or the Classic ID (see injection.classic)"""
         champion_id = to_classic_champion_id(champion_id)
         champion_dir = self.classic_dir / str(champion_id)
         return to_library_skin_name(champion_dir, skin_name), to_library_id(champion_dir, chroma_id), champion_id
 
     def _clean_mods_dir(self):
-        """Clean the mods directory"""
         self.mod_manager.clean_mods_dir()
 
     def _link_archive(self, zp: Path) -> Path:
-        """Put a skin archive into the mod directory (ModManager.link_archive)"""
         return self.mod_manager.link_archive(zp)
 
     def _apply(self, mod_names: List[str], timeout: int = 120, stop_callback=None) -> int:
-        """Apply the prepared mods through the backend. Returns 0 on success."""
         if self.paused:
             log.info("[INJECT] Paused by the user: nothing is applied")
             return 1
@@ -109,17 +81,11 @@ class SkinInjector:
         champion_id: int = None,
         classic: bool = False,
     ) -> Optional[List[str]]:
-        """Put the skin into *target_dir*.
-
-        Returns the mod folder names, or None when the skin is not on this PC.
-        """
         resolver, skins_dir = self.zip_resolver, self.zips_dir
         if classic:
             skin_name, chroma_id, champion_id = self._classic_library_ids(skin_name, chroma_id, champion_id)
             resolver, skins_dir = self.classic_resolver, self.classic_dir
 
-        # Find the skin ZIP (with chroma support)
-        # Extract base skin name (remove skin ID if present) for chroma path construction
         base_skin_name = skin_name
         if skin_name and skin_name.split()[-1].isdigit():
             base_skin_name = ' '.join(skin_name.split()[:-1])
@@ -159,13 +125,11 @@ class SkinInjector:
         champion_id: int = None,
         classic: bool = False,
     ) -> bool:
-        """Inject a single skin (with optional chroma)."""
         if self.paused:
             log.info("[INJECT] Paused by the user: the game starts without the skin")
             return False
         injection_start_time = time.time()
 
-        # Clean the mods directory, then link the new skin
         clean_start = time.time()
         self._clean_mods_dir()
         clean_duration = time.time() - clean_start
@@ -181,7 +145,6 @@ class SkinInjector:
         extract_duration = time.time() - extract_start
         log.debug(f"[INJECT] Preparing the skin took {extract_duration:.2f}s")
 
-        # Apply through the backend
         result = self._apply(list(prepared), timeout, stop_callback)
 
         total_duration = time.time() - injection_start_time
@@ -201,11 +164,9 @@ class SkinInjector:
         return result == 0
 
     def inject_skin_for_testing(self, skin_name: str) -> bool:
-        """Inject a skin for testing - prepares and applies it through the backend"""
         try:
             log.debug(f"[INJECT] Starting test injection for: {skin_name}")
 
-            # Find the skin ZIP
             zp = self._resolve_zip(skin_name)
             if not zp:
                 log.error(f"[INJECT] Skin '{skin_name}' not found in {self.zips_dir}")
@@ -213,7 +174,6 @@ class SkinInjector:
 
             log.debug(f"[INJECT] Using skin file: {zp}")
 
-            # Clean and link
             injection_start_time = time.time()
             self._clean_mods_dir()
 
@@ -237,14 +197,11 @@ class SkinInjector:
             return False
 
     def clean_system(self) -> bool:
-        """Clean the injection system"""
         try:
             if self.mods_dir.exists():
-                # Remove entries individually so junctions are unlinked safely
                 for entry in self.mods_dir.iterdir():
                     safe_remove_entry(entry)
                 shutil.rmtree(self.mods_dir, ignore_errors=True)
-            # Left by version 1.5.10 and older, whose patcher built its overlay there
             overlay_dir = self.mods_dir.parent / "overlay"
             if overlay_dir.exists():
                 shutil.rmtree(overlay_dir, ignore_errors=True)
@@ -255,17 +212,13 @@ class SkinInjector:
             return False
 
     def stop_injection(self):
-        """The injection is over (the game ended, the user stopped it): take the skin out"""
         self.backend.stop()
 
     def restore_game_files(self):
-        """Take any applied skin back out of the game's files (for ChampSelect cleanup)"""
         self.backend.restore()
 
     def watch_game_exit(self):
-        """The game started: its files are restored as soon as its process exits"""
         self.backend.watch_game()
 
     def shutdown(self):
-        """Release the backend (for application shutdown)"""
         self.backend.shutdown()

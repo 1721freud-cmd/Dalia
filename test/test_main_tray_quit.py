@@ -8,8 +8,6 @@ from utils.integration import tray_manager
 
 class TrayQuitWhileStartingTests(unittest.TestCase):
     def test_a_quit_clicked_while_preparing_the_mods_stops_dalia_once_its_state_exists(self):
-        """The tray has no callback while the stored mods are converted: the
-        Quit clicked then must still reach the state, not only hide the icon"""
         tray = tray_manager.TrayManager()
         icon = Mock()
         state = SimpleNamespace(stop=False, skin_write_ms=0, inject_batch=1)
@@ -36,7 +34,6 @@ class TrayQuitWhileStartingTests(unittest.TestCase):
             dalia_main.run_league_unlock(args=SimpleNamespace())
 
         self.assertTrue(state.stop)
-        # Dalia ends there: no threads, no Pengu activation restarting the client
         threads.assert_not_called()
         cleanup.assert_called_once()
         watchdog.return_value.start.assert_called_once()

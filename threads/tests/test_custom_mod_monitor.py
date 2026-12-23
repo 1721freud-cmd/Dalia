@@ -11,8 +11,6 @@ from threads.handlers.injection_trigger import InjectionTrigger
 
 
 class CustomModInjectionCase(unittest.TestCase):
-    """A custom mod injection with its manager and injector mocked"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -49,8 +47,6 @@ class CustomModInjectionCase(unittest.TestCase):
 
 
 class CustomModInjectionTests(CustomModInjectionCase):
-    """A custom mod injection applies its mods only when it has them all"""
-
     def test_a_missing_carrier_archive_applies_nothing(self):
         self.injector._resolve_zip.return_value = None
         self.inject(self.custom_mod(self.root / "Mod"), base_skin_name="skin_103001")
@@ -87,9 +83,6 @@ class CustomModInjectionTests(CustomModInjectionCase):
 
 
 class CustomModBaseSkinTests(CustomModInjectionCase):
-    """The default skin a carrier replaces is forced before the mods are
-    extracted, while the champ select still accepts it (issue #422)"""
-
     def setUp(self):
         super().setUp()
         self.events = []
@@ -124,8 +117,6 @@ class CustomModBaseSkinTests(CustomModInjectionCase):
         self.injector._apply.assert_called_once()
 
     def test_the_custom_mod_goes_before_its_carrier(self):
-        """The build places the first first: the files both change are the
-        custom mod's (as in the selection built ahead)"""
         (self.root / "Mod").mkdir()
         with patch("injection.mods.mod_source.link_or_extract", side_effect=self.link), \
                 patch("utils.core.mod_historic.write_historic_mod"), \
@@ -152,8 +143,6 @@ class CustomModBaseSkinTests(CustomModInjectionCase):
 
 
 class SavedModInjectionTests(CustomModInjectionCase):
-    """Saved mods are Dalia's files, linked into the injection's mods folder"""
-
     def test_a_saved_font_is_linked_beside_the_custom_skin(self):
         custom = self.root / "Mod"
         custom.mkdir()
@@ -176,8 +165,6 @@ class SavedModInjectionTests(CustomModInjectionCase):
         self.assertEqual(linked, ["Mod", "Font.fantome"])
 
     def saved_custom_mod(self, historic="skins/103000/Mod.fantome", copy="Mod.fantome"):
-        """The custom skin the last game saved for Ahri (*historic*), as the
-        trigger restores it; *copy* is its file in Dalia"""
         storage = ModStorageService(self.root / "library")
         manifest = storage.get_champion_dir(103) / ModStorageService.TARGET_METADATA
         manifest.parent.mkdir(parents=True)

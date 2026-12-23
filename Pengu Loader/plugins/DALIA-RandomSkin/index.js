@@ -1,7 +1,3 @@
-/**
- * @name Dalia-RandomSkin
- * @description Random skin for Pengu Loader
- */
 (function initRandomSkin() {
   const LOG_PREFIX = "[Dalia-RandomSkin]";
   const REWARDS_SELECTOR = ".skin-selection-item-information.loyalty-reward-icon--rewards";
@@ -9,7 +5,6 @@
   const DICE_DISABLED_ASSET_PATH = "dice-disabled.png";
   const DICE_ENABLED_ASSET_PATH = "dice-enabled.png";
 
-  // Shared bridge (provided by DALIA-SkinMonitor)
   let bridge = null;
 
   function waitForBridge() {
@@ -27,11 +22,6 @@
     });
   }
 
-  /**
-   * Escape HTML special characters to prevent XSS (CWE-79)
-   * @param {string} str - String to escape
-   * @returns {string} Escaped string safe for innerHTML
-   */
   function escapeHtml(str) {
     if (typeof str !== 'string') return String(str);
     return str
@@ -44,17 +34,16 @@
 
   let randomModeActive = false;
   let currentRewardsElement = null;
-  let randomFlagImageUrl = null; // HTTP URL from Python
-  const pendingRandomFlagRequest = new Map(); // Track pending requests
-  let isInChampSelect = false; // Track if we're in ChampSelect phase
-  let championLocked = false; // Track if a champion is locked
+  let randomFlagImageUrl = null;
+  const pendingRandomFlagRequest = new Map();
+  let isInChampSelect = false;
+  let championLocked = false;
 
-  // Dice button state
   let diceButtonElement = null;
-  let diceButtonState = 'disabled'; // 'disabled' or 'enabled'
-  let diceDisabledImageUrl = null; // HTTP URL from Python
-  let diceEnabledImageUrl = null; // HTTP URL from Python
-  const pendingDiceImageRequests = new Map(); // Track pending requests
+  let diceButtonState = 'disabled';
+  let diceDisabledImageUrl = null;
+  let diceEnabledImageUrl = null;
+  const pendingDiceImageRequests = new Map();
 
   const CSS_RULES = `
     .skin-selection-item-information.loyalty-reward-icon--rewards.lu-random-flag-active {
@@ -104,7 +93,6 @@
 
     if (bridge) bridge.send(payload);
 
-    // Also log to console for debugging
     const consoleMethod = level === "error" ? console.error : level === "warn" ? console.warn : console.log;
     consoleMethod(`${LOG_PREFIX} ${message}`, data || "");
   }
@@ -115,7 +103,6 @@
 
     log("debug", "Received champion lock state update", { locked: championLocked, wasLocked: wasLocked });
 
-    // Only create dice button if entering ChampSelect and champion is now locked
     if (isInChampSelect && championLocked && !wasLocked) {
       log("debug", "Champion locked - creating dice button");
       setTimeout(() => {
@@ -125,7 +112,6 @@
         }
       }, 100);
     } else if (!championLocked && wasLocked) {
-      // Champion unlocked - remove dice button
       log("debug", "Champion unlocked - removing dice button");
       if (diceButtonElement) {
         diceButtonElement.remove();
@@ -136,12 +122,10 @@
 
   function handlePhaseChange(data) {
     const wasInChampSelect = isInChampSelect;
-    // Check if we're entering ChampSelect phase
     isInChampSelect = data.phase === "ChampSelect" || data.phase === "FINALIZATION";
 
     if (isInChampSelect && !wasInChampSelect) {
       log("debug", "Entered ChampSelect phase - enabling plugin");
-      // Only create dice button if champion is already locked
       if (championLocked) {
         setTimeout(() => {
           createDiceButton();
@@ -154,7 +138,6 @@
       }
     } else if (!isInChampSelect && wasInChampSelect) {
       log("debug", "Left ChampSelect phase - disabling plugin");
-      // Hide flag and remove dice button when leaving ChampSelect
       if (currentRewardsElement) {
         hideFlagOnElement(currentRewardsElement);
         currentRewardsElement = null;
@@ -163,13 +146,10 @@
         diceButtonElement.remove();
         diceButtonElement = null;
       }
-      // Reset retry counters
       if (updateRandomFlag._retryCount) {
         updateRandomFlag._retryCount = 0;
       }
-      // Reset champion lock state when leaving ChampSelect
       championLocked = false;
-      // Update button if it exists and is in enabled state
       if (diceButtonElement && diceButtonState === 'enabled') {
         updateDiceButtonImage();
       }
@@ -180,7 +160,6 @@
     const assetPath = data.assetPath;
     let url = data.url;
 
-    // Fix: Ensure we use 127.0.0.1 for asset URLs to match the bridge connection
     if (url && typeof url === 'string') {
       url = url.replace('localhost', '127.0.0.1');
     }
@@ -190,7 +169,6 @@
       pendingRandomFlagRequest.delete(RANDOM_FLAG_ASSET_PATH);
       log("info", "Received random flag image URL from Python", { url: url });
 
-      // Update the flag if it's currently active and we're in ChampSelect
       if (isInChampSelect && randomModeActive) {
         updateRandomFlag();
       }
@@ -199,7 +177,6 @@
       pendingDiceImageRequests.delete(DICE_DISABLED_ASSET_PATH);
       log("info", "Received dice disabled image URL from Python", { url: url });
 
-      // Update button if it exists and is in disabled state
       if (diceButtonElement && diceButtonState === 'disabled') {
         updateDiceButtonImage();
       }
@@ -208,7 +185,6 @@
       pendingDiceImageRequests.delete(DICE_ENABLED_ASSET_PATH);
       log("info", "Received dice enabled image URL from Python", { url: url });
 
-      // Update button if it exists and is in enabled state
       if (diceButtonElement && diceButtonState === 'enabled') {
         updateDiceButtonImage();
       }
@@ -228,29 +204,22 @@
       randomSkinId: data.randomSkinId
     });
 
-    // Only update if we're in ChampSelect
     if (!isInChampSelect) {
       return;
     }
 
-    // Update dice button state
     updateDiceButton();
 
-    // Always update the flag when we receive a state update (even if state didn't change)
-    // This ensures the flag is shown even if the element wasn't found initially
     updateRandomFlag();
   }
 
   function findRewardsElement() {
-    // Only try to find elements when in ChampSelect
     if (!isInChampSelect) {
       return null;
     }
 
-    // Only consider the central skin item (offset-2) in the carousel
     const allItems = document.querySelectorAll(".skin-selection-item");
     for (const item of allItems) {
-      // Check if this is the central item (offset-2)
       if (item.classList.contains("skin-carousel-offset-2")) {
         const info = item.querySelector(".skin-selection-item-information.loyalty-reward-icon--rewards");
         if (info) {
@@ -259,29 +228,24 @@
       }
     }
 
-    // Only log if we're actually in ChampSelect (to avoid spam before entering)
     return null;
   }
 
   function findDiceButtonContainer() {
-    // Only try to find container when in ChampSelect
     if (!isInChampSelect) {
       return null;
     }
 
-    // Find the carousel container to match its stacking context
     const carouselContainer = document.querySelector(".skin-selection-carousel-container");
     if (carouselContainer) {
       return carouselContainer;
     }
 
-    // Fallback: find the carousel itself
     const carousel = document.querySelector(".skin-selection-carousel");
     if (carousel) {
       return carousel;
     }
 
-    // Last fallback: find the main champ select container and then div.visible
     const mainContainer = document.querySelector(".champion-select-main-container");
     if (mainContainer) {
       const visibleDiv = mainContainer.querySelector("div.visible");
@@ -294,21 +258,17 @@
   }
 
   function findDiceButtonLocation() {
-    // Only try to find location when in ChampSelect
     if (!isInChampSelect) {
       return null;
     }
 
-    // Always find the central skin item (offset-2) in the carousel
     const allItems = document.querySelectorAll(".skin-selection-item");
     for (const item of allItems) {
-      // Check if this is the central item (offset-2)
       if (item.classList.contains("skin-carousel-offset-2")) {
         const rect = item.getBoundingClientRect();
-        // Position at same x (centered) but 78px lower in y than central skin
         return {
-          x: rect.left + rect.width / 2 - 19, // Half of button width (38px) - centered
-          y: rect.top + 78, // 78px lower than the top of the central skin
+          x: rect.left + rect.width / 2 - 19,
+          y: rect.top + 78,
           width: 38,
           height: 23,
           relativeTo: item
@@ -316,13 +276,12 @@
       }
     }
 
-    // Fallback: try selected item if central item not found
     const selectedItem = document.querySelector(".skin-selection-item.skin-selection-item-selected");
     if (selectedItem) {
       const rect = selectedItem.getBoundingClientRect();
       return {
-        x: rect.left + rect.width / 2 - 19, // Half of button width (38px) - centered
-        y: rect.top + 78, // 78px lower than the top of the selected skin
+        x: rect.left + rect.width / 2 - 19,
+        y: rect.top + 78,
         width: 38,
         height: 23,
         relativeTo: selectedItem
@@ -333,22 +292,18 @@
   }
 
   function createDiceButton() {
-    // Don't create button if champion is not locked
     if (!championLocked) {
       log("debug", "Cannot create dice button - champion not locked");
       return;
     }
 
-    // Remove existing button if it exists
     if (diceButtonElement) {
       diceButtonElement.remove();
       diceButtonElement = null;
     }
 
-    // Find the target container (div.visible in main champ select container)
     const targetContainer = findDiceButtonContainer();
     if (!targetContainer) {
-      // Don't log error on every attempt - only log occasionally
       if (!createDiceButton._lastLogTime || Date.now() - createDiceButton._lastLogTime > 5000) {
         log("debug", "Could not find dice button container (will retry)");
         createDiceButton._lastLogTime = Date.now();
@@ -358,7 +313,6 @@
 
     const location = findDiceButtonLocation();
     if (!location) {
-      // Don't log error on every attempt - only log occasionally
       if (!createDiceButton._lastLogTime || Date.now() - createDiceButton._lastLogTime > 5000) {
         log("debug", "Could not find dice button location (will retry)");
         createDiceButton._lastLogTime = Date.now();
@@ -366,13 +320,10 @@
       return;
     }
 
-    // Request images if not already loaded
     requestDiceButtonImages();
 
-    // Get container's position relative to viewport for absolute positioning
     const containerRect = targetContainer.getBoundingClientRect();
 
-    // Ensure container has positioning context for absolute children
     const containerComputedStyle = window.getComputedStyle(targetContainer);
     if (containerComputedStyle.position === 'static') {
       targetContainer.style.position = 'relative';
@@ -380,39 +331,32 @@
 
     const button = document.createElement("div");
     button.className = `lu-random-dice-button ${diceButtonState}`;
-    button.style.position = "absolute"; // Use absolute positioning relative to container
-    // Calculate position relative to container
-    // getBoundingClientRect() already accounts for scroll, transforms, etc.
+    button.style.position = "absolute";
     button.style.left = `${location.x - containerRect.left}px`;
     button.style.top = `${location.y - containerRect.top}px`;
     button.style.width = `${location.width}px`;
     button.style.height = `${location.height}px`;
     button.style.zIndex = "0";
-    button.style.display = "block"; // Ensure button is visible
-    button.style.visibility = "visible"; // Ensure button is visible
-    button.style.opacity = "1"; // Ensure button is visible
+    button.style.display = "block";
+    button.style.visibility = "visible";
+    button.style.opacity = "1";
 
-    // Append to the target container instead of document.body
     targetContainer.appendChild(button);
     diceButtonElement = button;
 
-    // Set initial background image based on state (after appending to DOM)
     updateDiceButtonImage();
 
-    // Add click handler
     button.addEventListener("click", (e) => {
       e.stopPropagation();
       e.preventDefault();
       handleDiceButtonClick();
     });
 
-    // Store the relative element for repositioning
     diceButtonElement._relativeTo = location.relativeTo;
     diceButtonElement._container = targetContainer;
 
-    // Force browser to render the button immediately
-    void button.offsetHeight; // Trigger reflow
-    button.style.display = "block"; // Ensure it's set again after reflow
+    void button.offsetHeight;
+    button.style.display = "block";
 
     log("info", "Created dice button", { x: location.x, y: location.y, state: diceButtonState });
   }
@@ -422,19 +366,16 @@
       return;
     }
 
-    // Use local images if available, otherwise wait for them to load
     if (diceButtonState === 'disabled' && diceDisabledImageUrl) {
       diceButtonElement.style.backgroundImage = `url("${diceDisabledImageUrl}")`;
     } else if (diceButtonState === 'enabled' && diceEnabledImageUrl) {
       diceButtonElement.style.backgroundImage = `url("${diceEnabledImageUrl}")`;
     } else {
-      // Images not loaded yet, request them
       requestDiceButtonImages();
     }
   }
 
   function requestDiceButtonImages() {
-    // Request disabled image
     if (!diceDisabledImageUrl && !pendingDiceImageRequests.has(DICE_DISABLED_ASSET_PATH)) {
       pendingDiceImageRequests.set(DICE_DISABLED_ASSET_PATH, true);
 
@@ -449,7 +390,6 @@
       if (bridge) bridge.send(payload);
     }
 
-    // Request enabled image
     if (!diceEnabledImageUrl && !pendingDiceImageRequests.has(DICE_ENABLED_ASSET_PATH)) {
       pendingDiceImageRequests.set(DICE_ENABLED_ASSET_PATH, true);
 
@@ -471,13 +411,8 @@
       return;
     }
 
-    // Don't update position dynamically - it's set once on creation
-    // Only update button state and image
-
-    // Update button state
     diceButtonElement.className = `lu-random-dice-button ${diceButtonState}`;
 
-    // Update button image based on state
     updateDiceButtonImage();
 
     log("debug", "Updated dice button state", { state: diceButtonState });
@@ -486,7 +421,6 @@
   function handleDiceButtonClick() {
     log("info", "Dice button clicked", { currentState: diceButtonState });
 
-    // Send click event to Python
     const payload = {
       type: "dice-button-click",
       state: diceButtonState,
@@ -501,7 +435,6 @@
   }
 
   function requestRandomFlagImage() {
-    // Request random flag image from Python (same way as HistoricMode)
     if (!randomFlagImageUrl && !pendingRandomFlagRequest.has(RANDOM_FLAG_ASSET_PATH)) {
       pendingRandomFlagRequest.set(RANDOM_FLAG_ASSET_PATH, true);
 
@@ -518,44 +451,38 @@
   }
 
   function updateRandomFlag() {
-    // Only try to update if we're in ChampSelect
     if (!isInChampSelect) {
       return;
     }
 
-    // Always find the element in the currently selected skin (don't use cached element)
     const element = findRewardsElement();
 
     if (!element) {
-      // Only retry if we're still in ChampSelect
       if (!isInChampSelect) {
         return;
       }
       log("debug", "Rewards element not found, will retry");
-      // Retry after a short delay (max 5 retries to avoid infinite loop)
       if (!updateRandomFlag._retryCount) {
         updateRandomFlag._retryCount = 0;
       }
       if (updateRandomFlag._retryCount < 5) {
         updateRandomFlag._retryCount++;
         setTimeout(() => {
-          if (isInChampSelect) { // Check again before retrying
+          if (isInChampSelect) {
             updateRandomFlag();
           } else {
-            updateRandomFlag._retryCount = 0; // Reset if we left ChampSelect
+            updateRandomFlag._retryCount = 0;
           }
         }, 500);
       } else {
         log("warn", "Rewards element not found after 5 retries, giving up");
-        updateRandomFlag._retryCount = 0; // Reset for next attempt
+        updateRandomFlag._retryCount = 0;
       }
       return;
     }
 
-    // Reset retry count on success
     updateRandomFlag._retryCount = 0;
 
-    // If we have a previously cached element that's different from the current one, hide it first
     if (currentRewardsElement && currentRewardsElement !== element) {
       log("debug", "Selected skin changed - hiding flag on previous element");
       hideFlagOnElement(currentRewardsElement);
@@ -563,24 +490,19 @@
 
     currentRewardsElement = element;
 
-    // Check element visibility (no logging to reduce spam)
     const computedStyle = window.getComputedStyle(element);
     const isVisible = computedStyle.display !== "none" && computedStyle.visibility !== "hidden" && computedStyle.opacity !== "0";
 
     if (randomModeActive) {
-      // Request image if we don't have it yet
       if (!randomFlagImageUrl) {
         requestRandomFlagImage();
-        // Wait for image URL before applying
         return;
       }
 
-      // Force element to be visible (rewards icon is usually hidden)
       element.style.setProperty("display", "block", "important");
       element.style.setProperty("visibility", "visible", "important");
       element.style.setProperty("opacity", "1", "important");
 
-      // Apply the image URL from Python
       element.classList.add("lu-random-flag-active");
       element.style.setProperty("background-image", `url("${randomFlagImageUrl}")`, "important");
       element.style.setProperty("background-repeat", "no-repeat", "important");
@@ -602,7 +524,6 @@
         visibility: element.style.visibility
       });
     } else {
-      // Random mode is inactive - hide the flag
       hideFlagOnElement(element);
       log("info", "Random flag hidden on rewards element");
     }
@@ -611,14 +532,11 @@
   function hideFlagOnElement(element) {
     if (!element) return;
 
-    // Only remove our flag class
     element.classList.remove("lu-random-flag-active");
 
-    // Check if historic flag is active - if so, don't remove shared styles
     const hasHistoricFlag = element.classList.contains("lu-historic-flag-active");
 
     if (!hasHistoricFlag) {
-      // No other flag is active - safe to remove all styles
       element.style.removeProperty("background-image");
       element.style.removeProperty("background-repeat");
       element.style.removeProperty("background-size");
@@ -632,58 +550,47 @@
       element.style.removeProperty("-webkit-user-select");
       element.style.removeProperty("list-style-type");
       element.style.removeProperty("content");
-      // Explicitly hide the element (rewards icon is usually hidden by default)
       element.style.setProperty("display", "none", "important");
       element.style.setProperty("visibility", "hidden", "important");
       element.style.setProperty("opacity", "0", "important");
     } else {
-      // Historic flag is active - only remove our background image, keep shared styles
-      // Check if the background-image is ours (contains random_flag.png)
       const bgImage = element.style.getPropertyValue("background-image");
       if (bgImage && bgImage.includes("random_flag.png")) {
         element.style.removeProperty("background-image");
       }
-      // Don't remove other styles as historic flag needs them
     }
   }
 
   async function init() {
     log("info", "Initializing LU-RandomSkin plugin");
 
-    // Wait for shared bridge
     bridge = await waitForBridge();
 
-    // Ensure random mode starts as inactive
     randomModeActive = false;
     diceButtonState = 'disabled';
 
-    // Inject CSS
     const style = document.createElement("style");
     style.textContent = CSS_RULES;
     document.head.appendChild(style);
 
-    // Subscribe to bridge message types
     bridge.subscribe("random-mode-state", handleRandomModeStateUpdate);
     bridge.subscribe("local-asset-url", handleLocalAssetUrl);
     bridge.subscribe("phase-change", handlePhaseChange);
     bridge.subscribe("champion-locked", handleChampionLocked);
 
-    // On bridge (re)connect, re-request assets
     bridge.onReady(() => {
       requestRandomFlagImage();
       requestDiceButtonImages();
     });
 
-    // Watch for DOM changes to find rewards element and dice button location (only when in ChampSelect)
     const observer = new MutationObserver(() => {
       if (!isInChampSelect) {
-        return; // Don't do anything if not in ChampSelect
+        return;
       }
 
       if (randomModeActive && !currentRewardsElement) {
         updateRandomFlag();
       }
-      // Only create dice button if it doesn't exist and champion is locked - don't update position dynamically
       if (!diceButtonElement && championLocked) {
         createDiceButton();
       }
@@ -694,12 +601,9 @@
       subtree: true,
     });
 
-    // Don't try to create elements on init - wait for phase-change message to know if we're in ChampSelect
-
     log("info", "LU-RandomSkin plugin initialized");
   }
 
-  // Start when DOM is ready
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
   } else {

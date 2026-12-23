@@ -6,9 +6,6 @@ from utils.download.repo_downloader import RepoDownloader
 
 
 class ClassicLibraryTests(unittest.TestCase):
-    """LeagueSkins' classic/ folder is kept in %LOCALAPPDATA%/Rose/classic
-    (the sync itself is tested in test_skin_sync)"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)

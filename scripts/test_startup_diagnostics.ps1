@@ -1,5 +1,4 @@
 #requires -Version 5.1
-# Local fixtures only: dot-sourcing the collector does not inspect this PC.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\assets\diagnostics\Diagnose-Dalia.ps1')
 
@@ -30,7 +29,6 @@ try {
     Assert-True (-not (([IO.File]::ReadAllText((Join-Path $testDirectory 'report.txt'))) -match 'INCOMPLETE')) 'Completed text report still says incomplete.'
     Write-Output 'Startup diagnostic fixtures passed.'
 } finally {
-    # Delete only the two known files created by this fixture.
     foreach ($name in @('report.json', 'report.txt')) {
         $path = Join-Path $testDirectory $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }

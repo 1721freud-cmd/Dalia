@@ -1,7 +1,3 @@
-"""
-Utility helpers for creating simple Win32 windows using ctypes.
-"""
-
 from __future__ import annotations
 
 import ctypes
@@ -19,15 +15,10 @@ gdi32 = ctypes.windll.gdi32
 kernel32 = ctypes.windll.kernel32
 comctl32 = ctypes.windll.comctl32
 
-# Provide fallbacks for missing Win32 handle types on older Python runtimes.
 HCURSOR = getattr(wintypes, "HCURSOR", wintypes.HANDLE)
 HICON = getattr(wintypes, "HICON", wintypes.HANDLE)
 HBRUSH = getattr(wintypes, "HBRUSH", wintypes.HANDLE)
 
-
-# ---------------------------------------------------------------------------
-# Win32 constants
-# ---------------------------------------------------------------------------
 
 WM_NULL = 0x0000
 WM_CREATE = 0x0001
@@ -106,7 +97,7 @@ TBM_SETRANGE = WM_USER + 6
 TBM_SETRANGEMIN = WM_USER + 7
 TBM_SETRANGEMAX = WM_USER + 8
 
-DEFAULT_GUI_FONT = 17  # Stock font identifier for GetStockObject
+DEFAULT_GUI_FONT = 17
 
 ICC_BAR_CLASSES = 0x00000004
 ICC_PROGRESS_CLASS = 0x00000020
@@ -115,26 +106,21 @@ TRANSPARENT = 1
 NULL_BRUSH = 5
 
 
-# ---------------------------------------------------------------------------
-# Helper structures and utility functions
-# ---------------------------------------------------------------------------
-
-# Python 3.8 lacks wintypes.LRESULT; fall back to pointer-sized integer.
 pointer_size = ctypes.sizeof(ctypes.c_void_p)
 if hasattr(wintypes, "LRESULT"):
-    LRESULT = wintypes.LRESULT  # type: ignore[attr-defined]
+    LRESULT = wintypes.LRESULT
 else:
     LRESULT = ctypes.c_longlong if pointer_size == ctypes.sizeof(ctypes.c_longlong) else ctypes.c_long
 
 LONG_PTR = ctypes.c_longlong if pointer_size == ctypes.sizeof(ctypes.c_longlong) else ctypes.c_long
 
 if hasattr(wintypes, "WPARAM"):
-    WPARAM = wintypes.WPARAM  # type: ignore[attr-defined]
+    WPARAM = wintypes.WPARAM
 else:
     WPARAM = ctypes.c_ulonglong if pointer_size == ctypes.sizeof(ctypes.c_ulonglong) else ctypes.c_ulong
 
 if hasattr(wintypes, "LPARAM"):
-    LPARAM = wintypes.LPARAM  # type: ignore[attr-defined]
+    LPARAM = wintypes.LPARAM
 else:
     LPARAM = ctypes.c_longlong if pointer_size == ctypes.sizeof(ctypes.c_longlong) else ctypes.c_long
 
@@ -244,21 +230,13 @@ def MAKELPARAM(low: int, high: int) -> int:
 
 
 def init_common_controls() -> None:
-    """Ensure common controls (progress bar, trackbar) are initialized."""
     icc = INITCOMMONCONTROLSEX()
     icc.dwSize = ctypes.sizeof(INITCOMMONCONTROLSEX)
     icc.dwICC = ICC_BAR_CLASSES | ICC_PROGRESS_CLASS
     comctl32.InitCommonControlsEx(ctypes.byref(icc))
 
 
-# ---------------------------------------------------------------------------
-# Base window class
-# ---------------------------------------------------------------------------
-
-
 class Win32Window:
-    """Lightweight helper around a Win32 overlapped window."""
-
     _registered_classes: Dict[str, wintypes.ATOM] = {}
     _instances: Dict[int, "Win32Window"] = {}
     _wnd_proc: Optional[WNDPROCTYPE] = None
@@ -288,9 +266,6 @@ class Win32Window:
         self._icon_handles: list[int] = []
         self._register_class()
 
-    # ------------------------------------------------------------------
-    # Window class registration and dispatch
-    # ------------------------------------------------------------------
 
     @classmethod
     def _register_class_proc(cls) -> WNDPROCTYPE:
@@ -352,9 +327,6 @@ class Win32Window:
             cls._instances.pop(int(hwnd), None)
         return user32.DefWindowProcW(hwnd, msg, w_param, l_param)
 
-    # ------------------------------------------------------------------
-    # Overridables
-    # ------------------------------------------------------------------
 
     def on_create(self) -> Optional[int]:
         return None
@@ -389,16 +361,13 @@ class Win32Window:
             return self.on_command(LOWORD(w_param), HIWORD(w_param), ctypes.cast(l_param, wintypes.HWND))
         if msg == WM_HSCROLL:
             return self.on_hscroll(LOWORD(w_param), HIWORD(w_param), ctypes.cast(l_param, wintypes.HWND))
-        if msg == 0x00138:  # WM_CTLCOLORSTATIC
+        if msg == 0x00138:
             hdc = ctypes.cast(w_param, ctypes.c_void_p)
-            gdi32.SetBkMode(hdc, 2)  # OPAQUE
+            gdi32.SetBkMode(hdc, 2)
             gdi32.SetBkColor(hdc, user32.GetSysColor(COLOR_WINDOW))
             return user32.GetSysColorBrush(COLOR_WINDOW)
         return None
 
-    # ------------------------------------------------------------------
-    # Window helpers
-    # ------------------------------------------------------------------
 
     def create_window(self) -> wintypes.HWND:
         screen_w = user32.GetSystemMetrics(SM_CXSCREEN)
@@ -525,7 +494,6 @@ class Win32Window:
             try:
                 action()
             except Exception:
-                # A tray or window action failed; without this it did nothing, silently
                 log.exception("[UI] Window action failed")
 
     def set_window_styles(self, hwnd: wintypes.HWND, add: int = 0, remove: int = 0) -> None:
@@ -545,7 +513,7 @@ class Win32Window:
     def enable_text_transparency(self, hwnd: wintypes.HWND) -> None:
         if not hwnd:
             return
-        self.set_window_styles(hwnd, remove=(0x0001 | 0x0002))  # remove SS_CENTER / SS_RIGHT
+        self.set_window_styles(hwnd, remove=(0x0001 | 0x0002))
         self.set_window_ex_styles(hwnd, add=WS_EX_TRANSPARENT)
 
     def set_label_text(self, hwnd: wintypes.HWND, text: str) -> None:
@@ -564,7 +532,7 @@ class Win32Window:
             LR_LOADFROMFILE | LR_DEFAULTSIZE,
         )
         if handle:
-            return ctypes.cast(handle, ctypes.c_void_p).value  # type: ignore[arg-type]
+            return ctypes.cast(handle, ctypes.c_void_p).value
         return None
 
     def set_window_icon(self, path: str) -> None:
@@ -644,4 +612,3 @@ __all__ = [
     "kernel32",
     "SW_SHOWNORMAL",
 ]
-

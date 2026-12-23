@@ -1,8 +1,3 @@
-"""
-Game Index Sequence
-Indexes the game's files and prepares the stored mods, once per game version
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -15,18 +10,13 @@ updater_log = get_named_logger("updater", prefix="log_updater")
 
 
 class GameIndexSequence:
-    """After a game update: which BIN holds each object (GameData edits read
-    it) and each stored mod's placement, made before Dalia opens so a game's
-    injection only reuses them. Takes about a minute once per game version,
-    and a moment otherwise."""
-
     def perform(self, dialog) -> None:
         try:
             from injection.config.config_manager import ConfigManager
             from injection.core.backend import prepare_game
 
             game_dir = ConfigManager().load_league_path()
-        except Exception as e:  # noqa: BLE001 - Dalia does it in the background then
+        except Exception as e:
             log.debug(f"[LAUNCHER] Game index skipped: {e}")
             return
         if not game_dir:
@@ -48,7 +38,7 @@ class GameIndexSequence:
 
         try:
             prepare_game(Path(game_dir), status)
-        except Exception as e:  # noqa: BLE001 - Dalia does it in the background then
+        except Exception as e:
             log.warning(f"[LAUNCHER] Could not index the game: {e}")
             updater_log.warning(f"Game index failed: {e}")
             return

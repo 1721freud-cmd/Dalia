@@ -8,13 +8,9 @@ from threads.handlers.champ_thread import ChampThread
 
 
 class ChampionLockErrorTests(unittest.TestCase):
-    """The lock check swallowed every error: a malformed session meant the
-    lock went unnoticed, with nothing in the log"""
-
     def test_a_repeated_lock_check_error_is_logged_once(self):
         state = SharedState()
         state.phase = 'ChampSelect'
-        # An action that is not an object breaks the lock parsing on every loop
         lcu = SimpleNamespace(ok=True, hovered_champion_id=1, my_selection={},
                               session={'localPlayerCellId': 0, 'actions': [[42]]})
         thread = ChampThread(lcu, state, interval=0)

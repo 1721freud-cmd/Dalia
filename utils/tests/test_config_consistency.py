@@ -17,25 +17,17 @@ class ConfigTestCase(unittest.TestCase):
         patcher = patch.object(config, 'get_config_file_path', return_value=self.path)
         patcher.start()
         self.addCleanup(patcher.stop)
-        # Start every test from an empty cache
         saved = (config._CONFIG, config._CONFIG_MTIME)
         self.addCleanup(lambda: setattr(config, '_CONFIG', saved[0]) or setattr(config, '_CONFIG_MTIME', saved[1]))
         config._CONFIG_MTIME = -1.0
 
     def rewrite(self, text):
-        """Change the file with a new modification time, like a settings save"""
         self.path.write_text(text, encoding='utf-8')
-        # Each rewrite gets a later time than the last: two in one tick of
-        # Python 3.12's Windows clock (15.6 ms) had the same one, so the second
-        # looked unchanged and was never read
         self.mtime = getattr(self, 'mtime', time.time()) + 10
         os.utime(self.path, (self.mtime, self.mtime))
 
 
 class ReloadConsistencyTests(ConfigTestCase):
-    """Reloads cleared the shared parser before reading the file again, so a
-    thread reading a setting at that moment got the default value"""
-
     def test_a_reader_during_a_reload_sees_the_previous_value(self):
         self.rewrite('[General]\nthreshold = 1.5\n')
         self.assertEqual(config.get_config_option('General', 'threshold'), '1.5')
@@ -71,9 +63,6 @@ class ReloadConsistencyTests(ConfigTestCase):
 
 
 class PercentSignTests(ConfigTestCase):
-    """configparser's default interpolation rejects a lone '%', which a game
-    path can contain: saving it raised and reading it back failed"""
-
     def test_a_path_with_a_percent_sign_round_trips(self):
         path = r'D:\Games 100%\Riot Games\League of Legends\Game'
         config.set_config_option('General', 'leaguePath', path)

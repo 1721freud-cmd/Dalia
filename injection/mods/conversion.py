@@ -1,19 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Pack the mods an earlier Dalia stored as folders into archives, once.
-
-Dalia used to unpack a mod when it was added, then pack the folder into a
-.fantome again at every injection: a minute for a voiceover pack, every game.
-It now stores the mod's archive as it is (injection.mods.storage), and
-converts the folders an earlier Dalia stored when it starts, before anything
-else runs (main.run_league_unlock): an injection never reads a folder in the
-middle of its conversion. The injection applies skin packages, which are
-archives (injection.core.backend).
-
-A folder that cannot be converted (a full disk...) stays a folder, and the
-next start tries again.
-"""
-
 from __future__ import annotations
 
 import time
@@ -27,8 +11,6 @@ from .storage import ModStorageService
 
 log = get_logger()
 
-# What utils.core.junction.link_or_extract extracted .zip/.fantome mods into:
-# it links them now, so the extractions only take space
 EXTRACT_CACHE = ".extract_cache"
 EXTRACT_CACHE_CLEARED = ".archives-linked"
 
@@ -37,12 +19,6 @@ def convert_folder_mods(
     storage: Optional[ModStorageService] = None,
     progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> int:
-    """Convert every mod stored as a folder; return how many were converted.
-
-    *progress(index, total, name)* is told about each mod before its turn.
-    The saved selections (historic.json, mod_historic.json) are pointed at
-    the archives.
-    """
     storage = storage or ModStorageService()
     folders = storage.folder_mods()
     renamed: Dict[str, str] = {}
@@ -54,7 +30,7 @@ def convert_folder_mods(
         started = time.monotonic()
         try:
             archive = storage.convert_folder_mod(folder)
-        except Exception as e:  # noqa: BLE001 - the folder stays usable as it is
+        except Exception as e:
             log.warning(f"[MODS] Could not pack {folder.name} into an archive ({e}): it stays a folder for now")
             continue
         if archive is None:
@@ -71,16 +47,13 @@ def convert_folder_mods(
 
 
 def rename_saved_paths(renamed: Dict[str, str]) -> bool:
-    """Point the saved selections (historic.json, mod_historic.json) at the
-    new identities of saved mods ({old relative path: new}): the archive that
-    replaced a folder. False when one of them could not be updated."""
     from utils.core import historic, mod_historic
 
     updated = True
     for module in (historic, mod_historic):
         try:
             changed = module.rename_mod_paths(renamed)
-        except Exception as e:  # noqa: BLE001 - a saved selection is a convenience
+        except Exception as e:
             log.warning(f"[MODS] Could not update the saved mods in {module.__name__}: {e}")
             updated = False
             continue
@@ -90,7 +63,6 @@ def rename_saved_paths(renamed: Dict[str, str]) -> bool:
 
 
 def _clear_extract_cache() -> None:
-    """Remove the extractions link_or_extract made of .zip/.fantome mods, once."""
     cache = get_injection_dir() / EXTRACT_CACHE
     marker = cache / EXTRACT_CACHE_CLEARED
     if not cache.is_dir() or marker.exists():

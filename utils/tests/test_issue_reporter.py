@@ -18,7 +18,7 @@ from utils.core.issue_reporter import (
 )
 
 DAY = 24 * 3600
-EARLIER = "0e0e0e0e"  # an earlier session's id
+EARLIER = "0e0e0e0e"
 
 
 def stamp(seconds_ago: float, code: str, session: str = EARLIER) -> str:
@@ -70,8 +70,6 @@ class IssueFileTests(unittest.TestCase):
         self.assertEqual(read_issues_tail(), [f"{two_days_ago} | Injection failed: two days ago", "Fix: Retry."])
 
     def test_a_report_is_this_sessions_whatever_the_clock_did(self):
-        """A daylight saving change, or a clock set right after a boot, put
-        reports in the wrong session while sessions were told by the time"""
         report_issue("INJECTION_GAME_RUNNING", "error", "the last session's", dedupe_window_s=0)
         clock_set_back = time.time() - 2 * 3600
         with patch.object(issue_reporter.time, "time", return_value=clock_set_back):
@@ -83,8 +81,6 @@ class IssueFileTests(unittest.TestCase):
         self.assertEqual((in_this_session(earlier), in_this_session(current)), (False, True))
 
     def test_a_report_of_a_removed_check_is_an_earlier_sessions_and_kept(self):
-        """version 1.5.10 and older reported LTK Manager problems: their reports
-        still read, as an earlier session's, and go once they are stale"""
         reported = f"{stamp(DAY, 'LTK_ELEVATED')} | LTK Manager is set to run as administrator"
         self.write(reported, "Fix: Turn it off.")
 
@@ -111,7 +107,6 @@ class IssueFileTests(unittest.TestCase):
         self.assertEqual([found.code for found in self.stamps()], ["INJECTION_GAME_RUNNING"])
 
     def test_nothing_is_written_when_no_report_goes(self):
-        """Dalia's start rewrote the whole file (up to 1.5 MB) for nothing"""
         self.write(f"{stamp(60, 'INJECTION_GAME_RUNNING')} | Injection failed: boom")
 
         with patch.object(Path, "write_text", side_effect=AssertionError("written")):
@@ -137,7 +132,6 @@ class StampTests(unittest.TestCase):
         self.assertFalse(in_this_session(before))
 
     def test_any_code_is_read(self):
-        """A code with a digit made the whole stamp unreadable: never this session's, never cleaned up"""
         self.assertEqual(parse_stamp("2026-11-08 14:02:31 [LTK_V2_FAILED] #3f9a0c21")[1:],
                          ("LTK_V2_FAILED", "3f9a0c21"))
 

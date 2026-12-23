@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Core subpackage
-"""
-
 from .state import AppState, get_app_state
 from .lockfile import check_single_instance, cleanup_lock_file
 from .signals import setup_signal_handlers, force_quit_handler
@@ -24,4 +18,3 @@ __all__ = [
     'create_lcu_disconnection_handler',
     'perform_cleanup',
 ]
-

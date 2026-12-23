@@ -49,7 +49,6 @@ class FantomeZipTests(unittest.TestCase):
         self.assertEqual(metadata["description"], "a test mod")
 
     def test_packed_wads_are_stored_and_the_rest_deflated(self):
-        # LeagueToolkit's own rule: its chunks are compressed already, and a stored WAD reads in place (#425)
         (self.folder / "WAD" / "Leona.wad.client").write_bytes(b"wad" * 100)
         (self.folder / "WAD_chroma").mkdir()
         (self.folder / "WAD_chroma" / "Leona.wad").write_bytes(b"wad" * 100)

@@ -1,14 +1,7 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-LCU utility functions
-"""
-
 from typing import Dict, Any
 
 
 def map_cells(sess: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
-    """Map cell IDs to player data"""
     idx: Dict[int, Dict[str, Any]] = {}
     for side in (sess.get("myTeam") or [], sess.get("theirTeam") or []):
         for p in side or []:
@@ -19,7 +12,6 @@ def map_cells(sess: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
 
 
 def compute_locked(sess: Dict[str, Any]) -> Dict[int, int]:
-    """Compute locked champions by cell ID"""
     locked: Dict[int, int] = {}
     idx = map_cells(sess)
     

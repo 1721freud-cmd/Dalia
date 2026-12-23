@@ -10,9 +10,6 @@ EVENT = json.dumps([8, 'OnJsonApiEvent', {'uri': '/lol-gameflow/v1/gameflow-phas
 
 
 class EventErrorTests(unittest.TestCase):
-    """Every LCU event is dispatched from one handler that swallowed any error,
-    so a failed phase change or champ select update left no trace"""
-
     def setUp(self):
         self.handler = WebSocketEventHandler(MagicMock(), SharedState())
         log = patch.object(websocket_event_handler, 'log')

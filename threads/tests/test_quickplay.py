@@ -6,8 +6,6 @@ from threads.handlers.lobby_processor import LobbyProcessor
 
 
 class LobbyPickQueueTests(unittest.TestCase):
-    """Queues whose champions and skins are picked in the lobby take the Swiftplay path"""
-
     @staticmethod
     def _takes_lobby_pick_path(mode, queue):
         swiftplay_handler = MagicMock()
@@ -21,7 +19,6 @@ class LobbyPickQueueTests(unittest.TestCase):
         return swiftplay_handler.handle_swiftplay_lobby.called
 
     def test_quickplay_picks_skins_in_the_lobby(self):
-        # Quickplay reports the CLASSIC game mode: only its queue tells
         self.assertTrue(self._takes_lobby_pick_path('CLASSIC', 490))
 
     def test_swiftplay_still_does(self):

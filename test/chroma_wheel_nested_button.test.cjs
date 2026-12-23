@@ -1,8 +1,3 @@
-// DALIA-ChromaWheel must not fight itself over its button when the carousel
-// item holds the thumbnail wrapper that has it (issue #617): the item took the
-// wrapper's button for its own and removed it at each scan, the wrapper made
-// it again, ~150 times a second, and the champion select stopped drawing.
-//   node --test test/chroma_wheel_nested_button.test.cjs
 "use strict";
 
 const test = require("node:test");
@@ -14,7 +9,6 @@ const vm = require("node:vm");
 const PLUGIN = path.join(__dirname, "..", "Pengu Loader", "plugins", "DALIA-ChromaWheel", "index.js");
 const source = fs.readFileSync(PLUGIN, "utf8").replace(/\r\n/g, "\n");
 
-// A top-level declaration of the plugin, by its name, up to the next one
 function declaration(start) {
   const at = source.indexOf(start);
   assert.ok(at >= 0, `${start} is in the plugin`);
@@ -34,7 +28,7 @@ class Element {
     if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
     this.parent = null;
   }
-  querySelector(selector) {  // ".class", anywhere below
+  querySelector(selector) {
     const name = selector.slice(1);
     for (const child of this.children) {
       if (child.classList.has(name)) return child;
@@ -78,7 +72,7 @@ test("a carousel item leaves the button of the wrapper inside it alone", () => {
   const item = new Element("skin-selection-item");
   const wrapper = item.appendChild(new Element("thumbnail-wrapper", "active-skin"));
   for (let scan = 0; scan < 20; scan += 1) {
-    ensure(item);  // as scanSkinSelection does: the carousel items, then the wrappers
+    ensure(item);
     ensure(wrapper);
   }
   assert.equal(created(), 1);
@@ -90,7 +84,7 @@ test("a button something else keeps removing is not made again at once", () => {
   const wrapper = new Element("thumbnail-wrapper", "active-skin");
   for (let scan = 0; scan < 20; scan += 1) {
     ensure(wrapper);
-    wrapper.children = [];  // the page drew the wrapper again, without it
+    wrapper.children = [];
   }
   assert.equal(created(), 1);
 });

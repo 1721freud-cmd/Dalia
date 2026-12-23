@@ -1,26 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Skin library sync from LeagueSkins' manifest.
-
-LeagueSkins publishes manifest.json on its "manifest" branch (a workflow
-rebuilds it on every push): the git blob SHA and size of every file under
-skins/, classic/ and resources/. The sync reads it from
-raw.githubusercontent.com, compares it with the files on disk, and downloads
-only the ones that differ, pinned to the manifest's commit, each checked
-against its blob SHA. None of this is a GitHub API call, so the 60 calls an
-hour GitHub allows without a login are not spent, and it does not use the
-repository ZIP, which GitHub refuses (429) for a library this size.
-
-Each file that lands is recorded right away (.skin_sync_state.json), so an
-interrupted sync resumes where it stopped instead of starting over. A file
-already on disk is trusted when it matches what was recorded for it (size and
-modification time); otherwise its blob SHA is computed once.
-Only a complete sync can retire files from the last completed library.
-
-Without a manifest, the repository tree is listed with one API call instead
-(files then come from main), unless GitHub's rate limit refuses it.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -62,7 +39,6 @@ DOWNLOAD_SAMPLE_S = 5.0
 DOWNLOAD_SAMPLE_FILES = 32
 DOWNLOAD_PROBE_MIN_FILES = 128
 DOWNLOAD_PROBE_GAIN = 1.15
-# Checking files on disk is bound by opening them, not by hashing: more threads
 VERIFY_WORKERS = 8
 DOWNLOAD_ATTEMPTS = 3
 STATE_FLUSH_S = 2.0
@@ -73,11 +49,10 @@ ProgressCallback = Callable[[float, Optional[str]], None]
 
 
 class _ContentMismatch(Exception):
-    """A download whose blob SHA is not the manifest's."""
+    pass
 
 
 def blob_sha(path: Path) -> str:
-    """The git blob SHA-1 of a file: what the manifest lists for it."""
     digest = hashlib.sha1(b"blob %d\0" % path.stat().st_size)
     with open(path, "rb") as handle:
         for chunk in iter(lambda: handle.read(CHUNK), b""):
@@ -95,11 +70,6 @@ def _format_size(num: float) -> str:
 
 @dataclass
 class Manifest:
-    """The library as LeagueSkins lists it: repo path -> (blob SHA, size).
-
-    *commit* pins the downloads; None when the listing came from main (the
-    tree API fallback), whose files are then fetched from main.
-    """
     commit: Optional[str]
     files: Dict[str, Tuple[str, int]]
     etag: Optional[str] = None
@@ -118,8 +88,6 @@ class SyncResult:
 
 
 class _DownloadConcurrency:
-    """One bounded probe per large transfer; compare only committed bytes."""
-
     def __init__(self, workers: int, count: int, now: float):
         self.base = self.limit = workers
         self.maximum = (
@@ -159,8 +127,6 @@ class _DownloadConcurrency:
 
 
 class SkinSync:
-    """Brings the local library to the manifest's content."""
-
     def __init__(
         self,
         resolve: Callable[[str], Optional[Path]],
@@ -179,7 +145,6 @@ class SkinSync:
         self._stop = threading.Event()
         self._last_progress = 0.0
 
-    # -- state ------------------------------------------------------------------
     def _load_state(self) -> dict:
         try:
             state = json.loads(self.state_path.read_text(encoding="utf-8"))
@@ -195,7 +160,6 @@ class SkinSync:
         except OSError as e:
             log.warning(f"[SKINS] Could not save the sync state: {e}")
 
-    # -- the manifest -----------------------------------------------------------
     def _session(self) -> requests.Session:
         session = getattr(self._local, "session", None)
         if session is None:
@@ -221,7 +185,7 @@ class SkinSync:
                 return None
             parts = path.split("/")
             if parts[0] not in SYNCED_FOLDERS:
-                continue  # a folder Dalia does not sync
+                continue
             if len(parts) < 2 or any(not part or part.endswith((".", " ")) for part in parts):
                 return None
             key = os.path.normcase(path)
@@ -231,7 +195,7 @@ class SkinSync:
             seen.add(key)
             files[path] = (sha, size)
         if not any(path.startswith("skins/") for path in files):
-            return None  # an empty or broken listing must never empty the library
+            return None
         commit = data.get("commit")
         return Manifest(commit=str(commit) if commit else None, files=files, etag=etag)
 
@@ -245,8 +209,6 @@ class SkinSync:
         return None
 
     def fetch_manifest(self, state: dict) -> Optional[Manifest]:
-        """The manifest from raw.githubusercontent.com (an unchanged one is read
-        from the local copy), else the tree API's listing, else None."""
         headers = {}
         if state.get("manifest_etag") and self.manifest_copy.exists():
             headers["If-None-Match"] = state["manifest_etag"]
@@ -280,7 +242,6 @@ class SkinSync:
         return self._manifest_from_tree()
 
     def _manifest_from_tree(self) -> Optional[Manifest]:
-        """The repository listing from the tree API (one call), the manifest's fallback."""
         try:
             response = github_rate_limit.api_get(TREE_API_URL, self._session(), timeout=60)
         except requests.RequestException as e:
@@ -309,7 +270,6 @@ class SkinSync:
             log.info(f"[SKINS] Repository listing (API): {len(manifest.files)} files")
         return manifest
 
-    # -- progress ---------------------------------------------------------------
     def _emit(self, percent: float, message: Optional[str], force: bool = False) -> None:
         if not self.progress:
             return
@@ -319,14 +279,7 @@ class SkinSync:
         self._last_progress = now
         self.progress(max(0.0, min(percent, 100.0)), message)
 
-    # -- what is on disk --------------------------------------------------------
     def scan(self) -> Tuple[Dict[str, os.stat_result], List[str]]:
-        """The files under the synced folders (case-normalized path -> size and
-        times) and the folders that hold nothing.
-
-        One walk: a folder's listing gives the size and times of its files, so
-        no file is opened (looking each one up took 4s of every start, and
-        walking the folders again for the files to remove 4s more)."""
         files: Dict[str, os.stat_result] = {}
         empty: List[str] = []
         folders = [str(root) for root in self.roots if root.is_dir()]
@@ -349,12 +302,8 @@ class SkinSync:
                     continue
         return files, empty
 
-    # -- what to download -------------------------------------------------------
     def plan(self, manifest: Manifest, state: dict,
              on_disk: Dict[str, os.stat_result]) -> Tuple[List[Tuple[str, Path, str, int]], List[str]]:
-        """The files to download: missing from *on_disk* (scan), of another
-        size, or whose content differs (hashed once when nothing was recorded
-        for them), plus entries that cannot be placed in the library."""
         known: Dict[str, list] = state["files"]
         todo: List[Tuple[str, Path, str, int]] = []
         unresolved: List[str] = []
@@ -386,8 +335,6 @@ class SkinSync:
             except OSError:
                 return False
 
-        # Hashed in parallel: reading many files is slowed per file (an
-        # antivirus scans each one it opens), not by the hashing itself
         started = time.monotonic()
         with ThreadPoolExecutor(max_workers=max(self.workers, VERIFY_WORKERS), thread_name_prefix="SkinVerify") as pool:
             futures = {pool.submit(matches, entry[1], entry[2]): entry for entry in to_hash}
@@ -401,21 +348,13 @@ class SkinSync:
         log.info(f"[SKINS] Verified {total} files already on disk in {time.monotonic() - started:.1f}s")
         return todo, unresolved
 
-    # -- downloads --------------------------------------------------------------
     def _urls(self, manifest: Manifest, path: str) -> List[str]:
         quoted = quote(path)
         urls = [f"{RAW_BASE}/{manifest.commit}/{quoted}"] if manifest.commit else []
-        # A commit rewritten away from the history is gone: main still has the file
         urls.append(f"{RAW_BASE}/main/{quoted}")
         return urls
 
     def _download(self, manifest: Manifest, path: str, local: Path, sha: str, size: int) -> Tuple[str, Optional[str]]:
-        """("ok"|"failed"|"throttled"|"skipped", detail) for one file.
-
-        The file is hashed as it streams (the blob SHA covers a header with
-        the size, which the manifest gives) and only replaces the one on disk
-        when it matches.
-        """
         detail = None
         for url in self._urls(manifest, path):
             for attempt in range(DOWNLOAD_ATTEMPTS):
@@ -428,7 +367,7 @@ class SkinSync:
                             return "throttled", f"HTTP {response.status_code}"
                         if response.status_code == 404:
                             detail = "HTTP 404"
-                            break  # the next url
+                            break
                         response.raise_for_status()
                         digest = hashlib.sha1(b"blob %d\0" % size)
                         with atomic_write(local, "wb", durable=False) as handle:
@@ -437,12 +376,11 @@ class SkinSync:
                                     handle.write(chunk)
                                     digest.update(chunk)
                             if digest.hexdigest() != sha:
-                                # raised inside the block: the file on disk is left as it was
                                 raise _ContentMismatch()
                         return "ok", None
                 except _ContentMismatch:
                     detail = "content differs from the manifest"
-                    break  # the next url (main may hold it after a history rewrite)
+                    break
                 except (requests.RequestException, OSError) as e:
                     detail = str(e)
                     if attempt + 1 < DOWNLOAD_ATTEMPTS:
@@ -486,7 +424,7 @@ class SkinSync:
                     path, local, sha, size = futures.pop(future)
                     try:
                         outcome, detail, retried = future.result()
-                    except Exception as e:  # a worker must never take the sync down
+                    except Exception as e:
                         outcome, detail, retried = "failed", str(e), False
                     had_error |= retried or outcome != "ok"
                     done_bytes += size
@@ -527,13 +465,10 @@ class SkinSync:
         result.complete = not result.pending
         return result
 
-    # -- files no longer in the library -----------------------------------------
     def _completed_files(self, state: dict) -> Dict[str, str]:
         completed = state.get("completed_files")
         if isinstance(completed, dict):
             return completed
-        # Older releases only recorded whether the last sync was complete.
-        # Their download cache is a usable baseline only in that case.
         if state.get("complete") is not True:
             return {}
         return {
@@ -542,13 +477,9 @@ class SkinSync:
         }
 
     def _finish_sync(self, manifest: Manifest, state: dict, empty: List[str]) -> int:
-        """Retire previously synced, unmodified files after a complete sync,
-        then the folders of *empty* (scan) a killed sync left with nothing in them."""
         expected = {os.path.normcase(path) for path in manifest.files}
         completed = {path: sha for path, (sha, _) in manifest.files.items()}
         removed = 0
-        # Files an incomplete sync downloaded are not in completed_files yet.
-        # Still only an unmodified file (same blob) is removed
         candidates = {
             path: record[0] for path, record in state["files"].items()
             if isinstance(record, list) and record and isinstance(record[0], str)
@@ -572,7 +503,6 @@ class SkinSync:
             except FileNotFoundError:
                 continue
             except OSError as e:
-                # A locked file can be retired on the next complete sync.
                 completed[path] = sha
                 log.debug(f"[SKINS] Could not remove {local}: {e}")
                 continue
@@ -586,7 +516,6 @@ class SkinSync:
                     break
         roots = {os.path.normcase(str(root)) for root in self.roots}
         for folder in empty:
-            # Up the tree while a folder goes: only an empty one does
             while os.path.normcase(folder) not in roots:
                 try:
                     os.rmdir(folder)
@@ -601,14 +530,7 @@ class SkinSync:
             log.info(f"[SKINS] Removed {removed} files no longer in the library")
         return removed
 
-    # -- temp files a killed sync left behind -----------------------------------
     def _remove_stale_temps(self, on_disk: Dict[str, os.stat_result]) -> None:
-        """Delete atomic_write temp files (.<name>.<random>.tmp) from an interrupted sync.
-
-        A hard kill skips atomic_write's cleanup, and _finish_sync only retires
-        files a sync recorded, so a partial download would stay on disk forever.
-        The scan lists them (before this sync has downloaded anything).
-        """
         for local in [path for path in on_disk if os.path.basename(path).startswith(".") and path.endswith(".tmp")]:
             del on_disk[local]
             try:
@@ -616,9 +538,7 @@ class SkinSync:
             except OSError as e:
                 log.debug(f"[SKINS] Could not remove stale temp file {local}: {e}")
 
-    # -- all of it --------------------------------------------------------------
     def run(self) -> Optional[SyncResult]:
-        """Sync the library; None when no listing could be read (nothing changed)."""
         self._emit(0, "Checking for skin updates...", force=True)
         state = self._load_state()
         manifest = self.fetch_manifest(state)

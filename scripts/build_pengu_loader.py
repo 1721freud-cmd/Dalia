@@ -1,6 +1,3 @@
-#!/usr/bin/env python3
-"""Build the vendored Pengu Loader source and refresh Dalia's runtime loader."""
-
 from __future__ import annotations
 
 import os
@@ -17,7 +14,6 @@ RUNTIME_DIR = ROOT / "Pengu Loader"
 
 
 def _dotnet_sdk_msbuild() -> list[str] | None:
-    """`dotnet msbuild`, when a .NET SDK is installed (a runtime alone has no MSBuild)."""
     dotnet = shutil.which("dotnet")
     if not dotnet:
         return None
@@ -33,9 +29,6 @@ def _find_msbuild() -> list[str] | None:
     if configured and Path(configured).exists():
         return [configured]
 
-    # loader.csproj is an SDK-style project: the .NET SDK's own MSBuild resolves
-    # Microsoft.NET.Sdk, while a Visual Studio MSBuild installed without the
-    # ".NET SDK" component fails with MSB4236
     dotnet = _dotnet_sdk_msbuild()
     if dotnet:
         return dotnet
@@ -70,7 +63,6 @@ def _find_msbuild() -> list[str] | None:
 
 
 def _build_environment() -> dict[str, str]:
-    """Avoid duplicate case variants of PATH in child .NET processes."""
     environment = dict(os.environ)
     path_value = next((value for key, value in environment.items() if key.lower() == "path"), "")
     for key in list(environment):
@@ -105,8 +97,6 @@ def build_loader() -> int:
         "/p:Configuration=Release",
         "/p:Platform=AnyCPU",
         f"/p:OutputPath={output_path}",
-        # The upstream project expects a signing key that is not distributed.
-        # Signing does not affect loader behavior or the generated executable.
         "/p:SignAssembly=false",
         "/p:UseSharedCompilation=false",
         "/p:NuGetAudit=false",

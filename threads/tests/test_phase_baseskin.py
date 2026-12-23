@@ -6,8 +6,6 @@ from threads.core import phase_thread
 
 
 class PhaseHomeScreenTests(unittest.TestCase):
-    """The home screen never reaches the phase handler: the phase thread puts it in the shared state."""
-
     def run_polls(self, raw_phases, last_phase):
         state = SimpleNamespace(stop=False, phase=last_phase, is_swiftplay_mode=False, swiftplay_extracted_mods=[])
         lcu = SimpleNamespace(ok=True, phase=raw_phases[0], refresh_if_needed=lambda: None)

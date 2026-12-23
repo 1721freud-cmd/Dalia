@@ -1,20 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""The files of a mod, whether Dalia holds it as a folder or as an archive.
-
-Dalia keeps a mod as the .fantome it came in (a ZIP file) and links that
-archive into an injection as it is: unpacking it to pack it again took a
-minute for a voiceover pack, every game.
-
-In the injection's mods folder an archive is a hard link named as the mod's
-folder would be, without an extension (utils.core.junction.link_or_extract),
-so what reads a mod's files goes through ModFiles instead of walking a folder.
-Paths compare as Windows compares a folder's: case-insensitively.
-
-A .modpkg reads as the folder it unpacks to (utils.core.modpkg), from its
-table of contents, with no file unpacked until it is read.
-"""
-
 from __future__ import annotations
 
 import io
@@ -25,17 +8,14 @@ from typing import BinaryIO, Dict, List, Optional
 
 from utils.core.modpkg import ModPackage, is_modpkg
 
-# A ZIP file starts with a local file header, or with the end of central
-# directory record when it holds no file
 _ZIP_SIGNATURES = (b"PK\x03\x04", b"PK\x05\x06")
 
 
 def is_mod_archive(path: Path) -> bool:
-    """Whether *path* is a mod archive (a ZIP file, whatever its name)."""
     try:
         with open(path, "rb") as handle:
             return handle.read(4) in _ZIP_SIGNATURES
-    except OSError:  # missing, or a folder
+    except OSError:
         return False
 
 
@@ -44,7 +24,6 @@ def _key(relative: str) -> str:
 
 
 def _prefix(folder: str) -> str:
-    """What the paths under a folder start with ("" for the mod's root)."""
     key = _key(folder)
     return f"{key}/" if key else ""
 
@@ -54,20 +33,11 @@ def _stored_path(name: str) -> str:
 
 
 class ModFiles:
-    """A mod's files by relative path ("WAD/Annie.wad.client").
-
-    Opening an archive reads its central directory only (a .modpkg's table
-    of contents); a file's bytes are read when asked for. Raises
-    zipfile.BadZipFile for a file that is neither a ZIP archive nor a
-    .modpkg, ModpkgError for a .modpkg it cannot read.
-    """
-
     def __init__(self, mod: Path) -> None:
         self.mod = Path(mod)
         self._archive: Optional[zipfile.ZipFile] = None
         self._package: Optional[ModPackage] = None
         self._mounted = ExitStack()
-        # casefolded path -> the archive's name for it
         self._entries: Dict[str, str] = {}
         if self.mod.is_file() and is_modpkg(self.mod):
             try:
@@ -75,7 +45,7 @@ class ModFiles:
                 for name in self._package.file_paths():
                     self._entries.setdefault(_key(name), name)
             except BaseException:
-                self._mounted.close()  # the package stays mapped, and locked, until closed
+                self._mounted.close()
                 raise
         elif self.mod.is_file():
             self._archive = zipfile.ZipFile(self.mod)
@@ -96,7 +66,6 @@ class ModFiles:
 
     @property
     def is_archive(self) -> bool:
-        """Whether the mod is one file (a ZIP archive or a .modpkg), not a folder."""
         return self._archive is not None or self._package is not None
 
     def is_file(self, relative: str) -> bool:
@@ -111,7 +80,6 @@ class ModFiles:
         return any(key.startswith(prefix) for key in self._entries)
 
     def children(self, relative: str = "") -> List[str]:
-        """The names of the files and folders right under the folder *relative*."""
         if not self.is_archive:
             try:
                 return [path.name for path in (self.mod / relative).iterdir()]
@@ -126,8 +94,6 @@ class ModFiles:
         return list(names.values())
 
     def files_under(self, relative: str = "") -> List[str]:
-        """The relative paths of the files at any depth under the folder
-        *relative* (the whole mod by default)."""
         if not self.is_archive:
             folder = self.mod / relative
             try:
@@ -138,7 +104,6 @@ class ModFiles:
         return [_stored_path(name) for key, name in self._entries.items() if key.startswith(prefix)]
 
     def open(self, relative: str) -> BinaryIO:
-        """A file's bytes as a stream (FileNotFoundError when there is none)."""
         if not self.is_archive:
             return open(self.mod / relative, "rb")
         name = self._entries.get(_key(relative))
@@ -153,7 +118,6 @@ class ModFiles:
             return stream.read()
 
     def member(self, relative: str) -> Optional[zipfile.ZipInfo]:
-        """The archive's entry for a file (None for a folder mod, or no such file)."""
         if self._archive is None:
             return None
         name = self._entries.get(_key(relative))
@@ -173,10 +137,6 @@ class ModFiles:
         return (self.mod / relative).stat().st_size
 
     def span(self, relative: str) -> Optional[tuple]:
-        """(file, offset, size) where a file's bytes are on disk, to read them
-        in place: a folder's file, or an archive's file stored uncompressed.
-        None for a compressed or encrypted one, and a .modpkg's, which only
-        open() reads."""
         if self._package is not None:
             if _key(relative) not in self._entries:
                 raise FileNotFoundError(f"{relative} is not in {self.mod.name}")

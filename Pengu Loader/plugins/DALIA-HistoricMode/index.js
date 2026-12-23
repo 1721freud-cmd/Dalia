@@ -1,14 +1,9 @@
-/**
- * @name DALIA-HistoricMode
- * @description Historic mode for Pengu Loader
- */
 (function initHistoricMode() {
   const LOG_PREFIX = "[DALIA-HistoricMode]";
   const REWARDS_SELECTOR =
     ".skin-selection-item-information.loyalty-reward-icon--rewards";
   const HISTORIC_FLAG_ASSET_PATH = "historic_flag.png";
   const SHOW_SKIN_NAME_ID = "historic-popup-layer";
-  // Shared bridge (provided by DALIA-SkinMonitor)
   let bridge = null;
 
   function waitForBridge() {
@@ -27,11 +22,11 @@
   }
 
   let historicModeActive = false;
-  let customModPopupActive = false; // Track if popup was shown by custom mod
+  let customModPopupActive = false;
   let currentRewardsElement = null;
-  let historicFlagImageUrl = null; // HTTP URL from Python
-  const pendingHistoricFlagRequest = new Map(); // Track pending requests
-  let isInChampSelect = false; // Track if we're in ChampSelect phase
+  let historicFlagImageUrl = null;
+  const pendingHistoricFlagRequest = new Map();
+  let isInChampSelect = false;
   let pythonChromaState = null;
   let customModTargetSkinId = null;
   let customModTargetSkinIds = new Set();
@@ -66,7 +61,6 @@
       customModTargetSkinIds.has(numericSkinId)
     );
   }
-
 
   function isHistoricHistoryMarkerActive() {
     if (!historicEntryAvailable || !Number.isFinite(historicBaseSkinId)) {
@@ -106,7 +100,6 @@
 
     if (bridge) bridge.send(payload);
 
-    // Also log to console for debugging
     const consoleMethod =
       level === "error"
         ? console.error
@@ -118,7 +111,6 @@
 
   function handlePhaseChange(data) {
     const wasInChampSelect = isInChampSelect;
-    // Check if we're entering ChampSelect phase
     isInChampSelect =
       data.phase === "ChampSelect" || data.phase === "FINALIZATION";
 
@@ -130,7 +122,6 @@
       historicEntryAvailable = false;
       historicBaseSkinId = null;
       log("debug", "Entered ChampSelect phase - enabling plugin");
-      // Try to update flag when entering ChampSelect
       if (historicModeActive) {
         setTimeout(() => {
           updateHistoricFlag();
@@ -138,7 +129,6 @@
       }
     } else if (!isInChampSelect && wasInChampSelect) {
       log("debug", "Left ChampSelect phase - disabling plugin");
-      // Remove popup and reset flags
       customModPopupActive = false;
       customModTargetSkinId = null;
       customModTargetSkinIds = new Set();
@@ -146,12 +136,10 @@
       historicEntryAvailable = false;
       historicBaseSkinId = null;
       removeHistoricSkinName();
-      // Hide flag when leaving ChampSelect
       if (currentRewardsElement) {
         hideFlagOnElement(currentRewardsElement);
         currentRewardsElement = null;
       }
-      // Reset retry counters
       if (updateHistoricFlag._retryCount) {
         updateHistoricFlag._retryCount = 0;
       }
@@ -161,7 +149,6 @@
   function handleLocalAssetUrl(data) {
     const assetPath = data.assetPath;
     let url = data.url;
-    // Fix: Ensure we use 127.0.0.1 for asset URLs to match the bridge connection
     if (url && typeof url === 'string') {
       url = url.replace('localhost', '127.0.0.1');
     }
@@ -171,7 +158,6 @@
       pendingHistoricFlagRequest.delete(HISTORIC_FLAG_ASSET_PATH);
       log("info", "Received historic flag image URL from Python", { url: url });
 
-      // Update the flag if it's currently active and we're in ChampSelect
       if (isInChampSelect && (historicModeActive || isHistoricHistoryMarkerActive())) {
         updateHistoricFlag();
       }
@@ -195,14 +181,10 @@
       historicSkinId: data.historicSkinId,
     });
 
-    // Always update the flag when we receive a state update (even if state didn't change)
-    // This ensures the flag is shown even if the element wasn't found initially
-    // Use a small delay to ensure DOM is ready
     setTimeout(() => {
       updateHistoricFlag();
     }, 100);
 
-    // Also try again after a longer delay in case DOM updates are delayed
     if (historicModeActive || isHistoricHistoryMarkerActive()) {
       setTimeout(() => {
         updateHistoricFlag();
@@ -211,12 +193,10 @@
   }
 
   function findRewardsElement() {
-    // Only try to find elements when in ChampSelect
     if (!isInChampSelect) {
       return null;
     }
 
-    // Try to find the rewards element in the selected skin item first
     const selectedItem = document.querySelector(
       ".skin-selection-item.skin-selection-item-selected"
     );
@@ -229,13 +209,11 @@
       }
     }
 
-    // Try direct selector
     const element = document.querySelector(REWARDS_SELECTOR);
     if (element) {
       return element;
     }
 
-    // If not found, try to find it in the skin selection carousel
     const carousel = document.querySelector(".skin-selection-carousel");
     if (carousel) {
       const items = carousel.querySelectorAll(".skin-selection-item");
@@ -247,16 +225,14 @@
       }
     }
 
-    // Only log if we're actually in ChampSelect (to avoid spam before entering)
     removeHistoricSkinName();
     return null;
   }
 
-  // Inject CSS styles for lol-uikit-dialog-frame
   function injectDialogFrameStyles() {
     const styleId = "dalia-historic-mode-dialog-frame-styles";
     if (document.getElementById(styleId)) {
-      return; // Styles already injected
+      return;
     }
 
     const style = document.createElement("style");
@@ -518,7 +494,6 @@
   function showSkinName(skinName) {
     const id = SHOW_SKIN_NAME_ID;
     let text = skinName;
-    // If an element with the same id already exists, directly update the content and reset the timer
     let popup = document.getElementById(id);
     if (popup) {
       const pTag = popup.querySelector("p");
@@ -529,14 +504,11 @@
       return;
     }
 
-    // Inject dialog frame styles
     injectDialogFrameStyles();
 
-    // Create container
     popup = document.createElement("div");
     popup.id = id;
 
-    // Set styles
     Object.assign(popup.style, {
       position: "fixed",
       bottom: "calc(10% + 215px)",
@@ -561,7 +533,6 @@
       zIndex: "1000000",
     });
 
-    // Create toast-body div
     const toastBody = document.createElement("div");
     toastBody.className = "toast-body";
     Object.assign(toastBody.style, {
@@ -574,7 +545,6 @@
       margin: "0 auto",
     });
 
-    // Create toast-content div
     const toastContent = document.createElement("div");
     toastContent.className = "toast-content";
     Object.assign(toastContent.style, {
@@ -584,7 +554,6 @@
       width: "100%",
     });
 
-    // Create lol-uikit-dialog-frame wrapper
     let dialogFrame;
     try {
       dialogFrame = document.createElement("lol-uikit-dialog-frame");
@@ -598,7 +567,6 @@
       display: "inline-block",
     });
 
-    // Create lol-uikit-content-block element
     let contentBlock;
     try {
       contentBlock = document.createElement("lol-uikit-content-block");
@@ -613,7 +581,6 @@
 
     applyPopupTheme(contentBlock.style);
 
-    // Set regular CSS properties
     Object.assign(contentBlock.style, {
       WebkitUserSelect: "none",
       position: "relative",
@@ -625,22 +592,18 @@
       paddingRight: "25px",
     });
 
-    // Create paragraph with skin name (preserving case)
     const pTag = document.createElement("p");
     pTag.textContent = text;
 
-    // Create lol-uikit-dialog-frame-sub-border element
     const subBorder = document.createElement("div");
     subBorder.className = "lol-uikit-dialog-frame-sub-border";
 
     applyPopupTheme(subBorder.style);
 
-    // Set regular CSS properties (subBorder will be styled by CSS rules)
     Object.assign(subBorder.style, {
       WebkitUserSelect: "none",
     });
 
-    // Create before pseudo-element
     const beforeElement = document.createElement("div");
     beforeElement.setAttribute("data-pseudo", "before");
     Object.assign(beforeElement.style, {
@@ -650,7 +613,6 @@
     });
     subBorder.insertBefore(beforeElement, subBorder.firstChild);
 
-    // Create after pseudo-element
     const afterElement = document.createElement("div");
     afterElement.setAttribute("data-pseudo", "after");
     Object.assign(afterElement.style, {
@@ -660,7 +622,6 @@
     });
     subBorder.appendChild(afterElement);
 
-    // Close button — lets the user dismiss the popup and cancel injection
     const closeBtn = document.createElement("div");
     closeBtn.className = "lol-uikit-dialog-frame-toast-close-button";
     closeBtn.style.pointerEvents = "auto";
@@ -669,7 +630,6 @@
       dismissActivePopup();
     });
 
-    // Build the nested structure
     contentBlock.appendChild(pTag);
     dialogFrame.appendChild(contentBlock);
     dialogFrame.appendChild(subBorder);
@@ -679,26 +639,21 @@
 
     popup.appendChild(toastBody);
 
-    // Find the same container as the random skin button to match stacking context
     function findNamePanelContainer() {
-      // Only try to find container when in ChampSelect
       if (!isInChampSelect) {
         return null;
       }
 
-      // Find the carousel container to match its stacking context (same as random skin button)
       const carouselContainer = document.querySelector(".skin-selection-carousel-container");
       if (carouselContainer) {
         return carouselContainer;
       }
 
-      // Fallback: find the carousel itself
       const carousel = document.querySelector(".skin-selection-carousel");
       if (carousel) {
         return carousel;
       }
 
-      // Last fallback: find the main champ select container and then div.visible
       const mainContainer = document.querySelector(".champion-select-main-container");
       if (mainContainer) {
         const visibleDiv = mainContainer.querySelector("div.visible");
@@ -710,25 +665,19 @@
       return null;
     }
 
-    // Try to append to the same container as random skin button
     const targetContainer = findNamePanelContainer();
     if (targetContainer) {
-      // Ensure container has positioning context
       const containerComputedStyle = window.getComputedStyle(targetContainer);
       if (containerComputedStyle.position === 'static') {
         targetContainer.style.position = 'relative';
       }
 
-      // Get container's position relative to viewport
       const containerRect = targetContainer.getBoundingClientRect();
 
-      // Calculate position relative to container (convert from fixed to absolute)
-      // The original position is: bottom: calc(10% + 350px), left: 50%
       const viewportHeight = window.innerHeight;
-      const bottomOffset = viewportHeight * 0.1 + 265; // 10% + 265px
+      const bottomOffset = viewportHeight * 0.1 + 265;
       const topPosition = viewportHeight - bottomOffset;
 
-      // Update styles for absolute positioning relative to container
       popup.style.position = "absolute";
       popup.style.bottom = "auto";
       popup.style.top = `${topPosition - containerRect.top}px`;
@@ -737,23 +686,18 @@
 
       targetContainer.appendChild(popup);
     } else {
-      // Fallback: append to body if container not found
       document.body.appendChild(popup);
     }
 
-    // Auto close timer
     resetTimer(popup);
 
     function resetTimer(el) {
       if (el._timer) clearTimeout(el._timer);
-      el._timer = setTimeout(() => el.remove(), 125000); // Remove after 125 seconds
+      el._timer = setTimeout(() => el.remove(), 125000);
     }
   }
 
   const handleHistoricSkinNameUpdate = (payload) => {
-    // A custom-mod popup owns this same visual layer. Historic-state
-    // broadcasts can arrive slightly after the custom-mod selection, so do
-    // not let an inactive historic update erase the custom-mod name.
     if (customModPopupActive) return;
 
     if (payload.historicSkinName && payload.historicSkinName !== "None") {
@@ -801,7 +745,6 @@
     }
   }
 
-
   function handleChromaStateUpdate(data) {
     pythonChromaState = data || null;
     if (
@@ -816,7 +759,6 @@
   }
 
   function handleSkinStateUpdate(data) {
-    // When the user hovers a different skin, hide the custom mod popup
     if (customModPopupActive) {
       const nextSkinId = Number(data?.skinId);
       const currentEffectiveSkinId = getCurrentEffectiveSkinId();
@@ -844,7 +786,6 @@
   }
 
   function dismissActivePopup() {
-    // Send the right dismiss message depending on what triggered the popup
     const msgType = customModPopupActive ? "dismiss-custom-mod" : "dismiss-historic";
     customModPopupActive = false;
     historicModeActive = false;
@@ -852,7 +793,6 @@
     if (bridge) bridge.send({ type: msgType, timestamp: Date.now() });
   }
   function requestHistoricFlagImage() {
-    // Request historic flag image from Python (same way as Elementalist Lux icons)
     if (
       !historicFlagImageUrl &&
       !pendingHistoricFlagRequest.has(HISTORIC_FLAG_ASSET_PATH)
@@ -874,21 +814,17 @@
   }
 
   function updateHistoricFlag() {
-    // Only try to update if we're in ChampSelect
     if (!isInChampSelect) {
       return;
     }
 
-    // Always find the element in the currently selected skin (don't use cached element)
     const element = findRewardsElement();
 
     if (!element) {
-      // Only retry if we're still in ChampSelect
       if (!isInChampSelect) {
         return;
       }
       log("debug", "Rewards element not found, will retry");
-      // Retry after a short delay (max 5 retries to avoid infinite loop)
       if (!updateHistoricFlag._retryCount) {
         updateHistoricFlag._retryCount = 0;
       }
@@ -896,23 +832,20 @@
         updateHistoricFlag._retryCount++;
         setTimeout(() => {
           if (isInChampSelect) {
-            // Check again before retrying
             updateHistoricFlag();
           } else {
-            updateHistoricFlag._retryCount = 0; // Reset if we left ChampSelect
+            updateHistoricFlag._retryCount = 0;
           }
         }, 500);
       } else {
         log("warn", "Rewards element not found after 5 retries, giving up");
-        updateHistoricFlag._retryCount = 0; // Reset for next attempt
+        updateHistoricFlag._retryCount = 0;
       }
       return;
     }
 
-    // Reset retry count on success
     updateHistoricFlag._retryCount = 0;
 
-    // If we have a previously cached element that's different from the current one, hide it first
     if (currentRewardsElement && currentRewardsElement !== element) {
       log("debug", "Selected skin changed - hiding flag on previous element");
       hideFlagOnElement(currentRewardsElement);
@@ -920,7 +853,6 @@
 
     currentRewardsElement = element;
 
-    // Check element visibility (no logging to reduce spam)
     const computedStyle = window.getComputedStyle(element);
     const isVisible =
       computedStyle.display !== "none" &&
@@ -928,19 +860,15 @@
       computedStyle.opacity !== "0";
 
     if (historicModeActive || isHistoricHistoryMarkerActive()) {
-      // Request image if we don't have it yet
       if (!historicFlagImageUrl) {
         requestHistoricFlagImage();
-        // Wait for image URL before applying
         return;
       }
 
-      // Force element to be visible (rewards icon is usually hidden)
       element.style.setProperty("display", "block", "important");
       element.style.setProperty("visibility", "visible", "important");
       element.style.setProperty("opacity", "1", "important");
 
-      // Apply the image URL from Python
       element.classList.add("lu-historic-flag-active");
       element.style.setProperty(
         "background-image",
@@ -966,7 +894,6 @@
         visibility: element.style.visibility,
       });
     } else {
-      // Historic mode is inactive - hide the flag
       hideFlagOnElement(element);
       log("info", "Historic flag hidden on rewards element");
     }
@@ -975,14 +902,11 @@
   function hideFlagOnElement(element) {
     if (!element) return;
 
-    // Only remove our flag class
     element.classList.remove("lu-historic-flag-active");
 
-    // Check if random flag is active - if so, don't remove shared styles
     const hasRandomFlag = element.classList.contains("lu-random-flag-active");
 
     if (!hasRandomFlag) {
-      // No other flag is active - safe to remove all styles
       element.style.removeProperty("background-image");
       element.style.removeProperty("background-repeat");
       element.style.removeProperty("background-size");
@@ -996,36 +920,28 @@
       element.style.removeProperty("-webkit-user-select");
       element.style.removeProperty("list-style-type");
       element.style.removeProperty("content");
-      // Explicitly hide the element (rewards icon is usually hidden by default)
       element.style.setProperty("display", "none", "important");
       element.style.setProperty("visibility", "hidden", "important");
       element.style.setProperty("opacity", "0", "important");
     } else {
-      // Random flag is active - only remove our background image, keep shared styles
-      // Check if the background-image is ours (contains historic_flag.png)
       const bgImage = element.style.getPropertyValue("background-image");
       if (bgImage && bgImage.includes("historic_flag.png")) {
         element.style.removeProperty("background-image");
       }
-      // Don't remove other styles as random flag needs them
     }
   }
 
   async function init() {
     log("info", "Initializing LU-HistoricMode plugin");
 
-    // Wait for shared bridge
     bridge = await waitForBridge();
 
-    // Ensure historic mode starts as inactive
     historicModeActive = false;
 
-    // Inject CSS
     const style = document.createElement("style");
     style.textContent = CSS_RULES;
     document.head.appendChild(style);
 
-    // Subscribe to bridge message types
     bridge.subscribe("historic-state", handleHistoricStateUpdate);
     bridge.subscribe("custom-mod-state", handleCustomModStateUpdate);
     bridge.subscribe("skin-state", handleSkinStateUpdate);
@@ -1033,14 +949,11 @@
     bridge.subscribe("local-asset-url", handleLocalAssetUrl);
     bridge.subscribe("phase-change", handlePhaseChange);
 
-    // On bridge (re)connect, re-request assets
     bridge.onReady(() => {
       requestHistoricFlagImage();
     });
 
-    // Watch for DOM changes to find rewards element (only when in ChampSelect)
     const observer = new MutationObserver(() => {
-      // Only try to update if in ChampSelect and historic mode is active
       if (
         isInChampSelect &&
         (historicModeActive || isHistoricHistoryMarkerActive())
@@ -1054,12 +967,9 @@
       subtree: true,
     });
 
-    // Don't try to update flag on init - wait for phase-change message to know if we're in ChampSelect
-
     log("info", "LU-HistoricMode plugin initialized");
   }
 
-  // Start when DOM is ready
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
   } else {

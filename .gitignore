@@ -1,11 +1,9 @@
-# Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
 *.pyc
-# Ignore runtime overlay and mods data, but allow Python source files
 injection/overlay/*
 !injection/overlay/
 !injection/overlay/*.py
@@ -17,7 +15,6 @@ injection/mods/*
 skins/*
 logs/*
 
-# Installer artifacts
 build/
 develop-eggs/
 dist/
@@ -37,25 +34,21 @@ wheels/
 *.csv
 MANIFEST
 
-# PyInstaller / Nuitka build outputs
 main.build/
 main.dist/
 main.exe
 main.bin
 updater.exe
 
-# Virtual Environment
 venv/
 env/
 ENV/
 .venv
 
-# IDE / Editor
 .vscode/
 .idea/
 .claude/settings.local.json
 
-# Local / temp
 vibeship-ai-fix-prompt-383e53c2-917d-4722-b35e-0f17148c8af5.txt
 temp_fix.txt
 build_local_sign.ps1
@@ -63,35 +56,27 @@ build_local_sign.ps1
 *.swo
 *~
 
-# OS
 .DS_Store
 Thumbs.db
 nul
-
-# Application specific
 
 state/*.json
 state/*.lock
 *.log
 logs/
 
-# Allow Pengu Loader assets to be tracked
 !Pengu Loader/**
-# Pengu Loader is rebuilt from the vendored source during every packaged build.
 Pengu Loader/Pengu Loader.exe
 Pengu Loader/Pengu Loader.exe.config
 vendor/PenguLoader-1.1.6/loader/bin/
 vendor/PenguLoader-1.1.6/loader/obj/
-# Installer
 installer/
 Output/
 
-# Testing
 .pytest_cache/
 .coverage
 htmlcov/
 
-# Temporary files
 *.tmp
 *.bak
 *.backup
@@ -105,22 +90,18 @@ CLAUDE.md
 Pengu Loader/pengu.log
 *.log.old
 
-# Test artifacts
 test_party_punch.py
 test_party_relay.py
 relay_server.py
 
-# Relay config (contains Worker URL — keep secret)
 party/network/relay_config.py
 
-# Cython build artifacts
 *.pyd
 *.c
 !native/**/*.c
 *.py.bak
 _cython_setup.py
 
-# Workers (deployed separately to Cloudflare)
 relay-worker/node_modules/
 skin-key-worker/node_modules/
 relay-worker/.wrangler/

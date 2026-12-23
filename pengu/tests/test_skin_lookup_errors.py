@@ -6,9 +6,6 @@ from pengu.processing.skin_processor import SkinProcessor
 
 
 class SkinLookupErrorTests(unittest.TestCase):
-    """A failure while loading or matching the champion's skins returned None
-    silently: the hovered skin was never recognised and nothing got injected"""
-
     def setUp(self):
         self.scraper = MagicMock()
         self.processor = SkinProcessor(SimpleNamespace(locked_champ_id=21), skin_scraper=self.scraper, skin_mapping=MagicMock())

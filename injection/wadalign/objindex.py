@@ -1,11 +1,3 @@
-"""Which of the game's BINs declares each object: the index GameData edits read
-references (and entries modules) through.
-
-One index per WAD, saved on disk under the hash of the WAD's table: a game
-patch changes the table, so each index is rebuilt once per patch, in the
-background (GameIndex.warm), and every mod shares it. An index is saved only
-when every chunk it read was the game's own (none held a patch).
-"""
 from __future__ import annotations
 
 import hashlib
@@ -40,8 +32,6 @@ def _starts_prop(chunk: bytes) -> bool:
 
 
 class WadIndex:
-    """The objects of one WAD's BINs: object hash -> the chunks declaring it."""
-
     def __init__(self, wad: str, toc_id: str, objects: Dict[int, List[int]]):
         self.wad = wad
         self.toc_id = toc_id
@@ -57,8 +47,6 @@ class WadIndex:
     @classmethod
     def build(cls, wad: str, toc_id: str,
               cancelled: Callable[[], bool] = lambda: False) -> Tuple["WadIndex", bool]:
-        """(the index, whether it read only the game's own bytes). Raises
-        Cancelled when *cancelled* says so (asked every 200 chunks)."""
         toc = cached_toc(wad)
         objects: Dict[int, List[int]] = {}
         clean = True
@@ -86,7 +74,7 @@ class WadIndex:
     def to_bytes(self) -> bytes:
         chunks = sorted({c for cs in self.objects.values() for c in cs})
         at = {c: i for i, c in enumerate(chunks)}
-        rows = [(o, at[c]) for o, cs in self.objects.items() for c in cs]  # in file order
+        rows = [(o, at[c]) for o, cs in self.objects.items() for c in cs]
         row_bytes = np.array(rows, dtype="<u4").tobytes() if rows else b""
         return (_MAGIC + struct.pack("<II", len(chunks), len(rows))
                 + struct.pack(f"<{len(chunks)}Q", *chunks)
@@ -105,8 +93,6 @@ class WadIndex:
 
 
 class GameIndex:
-    """Every WAD's object index, for one game folder (DATA/FINAL)."""
-
     _lock = threading.Lock()
 
     def __init__(self, final_dir: Path, cache_dir: Optional[Path]):
@@ -114,8 +100,6 @@ class GameIndex:
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self._data_lock = threading.Lock()
         self._wads: Dict[str, WadIndex] = {}
-        # Each WAD's table hash by its size and time: a game patch changes them
-        # (Dalia's own patches keep both, and the table)
         self._stats: Dict[str, list] = {}
         if self.cache_dir is not None:
             try:
@@ -149,7 +133,6 @@ class GameIndex:
             log.debug(f"[WADALIGN] Could not save the WAD tables' hashes: {e}")
 
     def wads(self) -> List[str]:
-        """Every WAD of the game, in a stable order."""
         out = []
         for root, dirs, files in os.walk(self.final_dir):
             dirs.sort()
@@ -163,7 +146,6 @@ class GameIndex:
         return self.cache_dir / f"{rel}.{toc_id}.idx"
 
     def of(self, wad: str, cancelled: Callable[[], bool] = lambda: False) -> WadIndex:
-        """The index of *wad*: in memory, else from disk, else built (and saved)."""
         toc_id = self.toc_id(wad)
         with self._data_lock:
             hit = self._wads.get(wad)
@@ -184,7 +166,7 @@ class GameIndex:
                     with self._data_lock:
                         for old in cache.parent.glob(cache.name.rsplit(".", 2)[0] + ".*.idx"):
                             if old != cache:
-                                old.unlink(missing_ok=True)  # an earlier patch's
+                                old.unlink(missing_ok=True)
                         tmp = cache.with_suffix(".tmp")
                         tmp.write_bytes(index.to_bytes())
                         os.replace(tmp, cache)
@@ -195,7 +177,6 @@ class GameIndex:
         return index
 
     def declaring(self, object_hash: int, first: Optional[List[str]] = None) -> Iterator[Tuple[str, int]]:
-        """(WAD, chunk) of every BIN declaring the object: the WADs in *first*, then the rest."""
         order = list(first or []) + [w for w in self.wads() if w not in (first or [])]
         for wad in order:
             for chunk in self.of(wad).objects.get(object_hash, ()):
@@ -203,9 +184,6 @@ class GameIndex:
 
     def warm(self, cancelled: Callable[[], bool] = lambda: False,
              progress: Optional[Callable[[int, int], None]] = None) -> bool:
-        """Index every WAD not indexed for its current table (after a game
-        patch). Stops as soon as *cancelled* says so; True when all are.
-        *progress* is told (WADs done, WADs to do) as it goes."""
         if not self._lock.acquire(blocking=False):
             return False
         t0, built = time.perf_counter(), 0
@@ -255,8 +233,6 @@ class GameIndex:
 
 
 def find_files(wads: List[str], hashes: set) -> Dict[int, str]:
-    """{path hash: the first of *wads* holding it} for each of *hashes* one of
-    them holds: only their tables are read."""
     from .wad import ENTRY_SIZE
 
     found: Dict[int, str] = {}
@@ -277,14 +253,13 @@ def find_files(wads: List[str], hashes: set) -> Dict[int, str]:
 
 
 def read_file(wad: str, ph: int, final_dir: Optional[str] = None) -> Optional[bytes]:
-    """A game file's bytes (decompressed), or None when it holds a patch."""
     e = cached_toc(wad).get(ph)
     if e is None:
         return None
     with open(wad, "rb") as f:
         f.seek(e["off"])
         raw = f.read(e["csz"])
-    if e["type"] in (3, 4):  # 4: several zstd frames
+    if e["type"] in (3, 4):
         if raw.startswith(b"\x28\xb5\x2f\xfd") and holds_patch(raw):
             return None
         return read_wad_entry(wad, e, raw, final_dir)
@@ -292,8 +267,6 @@ def read_file(wad: str, ph: int, final_dir: Optional[str] = None) -> Optional[by
 
 
 class GameReader:
-    """The game's own copy of objects, by hash, for GameData references."""
-
     def __init__(self, index: GameIndex):
         self.index = index
         self._bins: Dict[Tuple[str, int], Optional[PropBin]] = {}
@@ -320,7 +293,6 @@ class GameReader:
         return pb.to_bytes() if pb is not None else None
 
     def entry(self, object_hash: int, first: Optional[List[str]] = None) -> Optional[BinObject]:
-        """The game's first copy of the object (the WADs in *first* searched first)."""
         for wad, chunk in self.index.declaring(object_hash, first):
             pb = self._bin(wad, chunk)
             if pb is None:

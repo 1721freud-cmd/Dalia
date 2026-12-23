@@ -15,9 +15,6 @@ def _failed_response():
 
 
 class FailedPatchLoggingTests(unittest.TestCase):
-    """requests.Response is falsy for 4xx/5xx, so a rejected PATCH was logged
-    as status=None with no response, hiding the real status and body"""
-
     def setUp(self):
         self.api = MagicMock()
         self.api.patch.return_value = _failed_response()

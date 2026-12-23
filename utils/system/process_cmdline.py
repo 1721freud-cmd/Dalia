@@ -1,17 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Read another process' command line with a query-only handle.
-
-psutil.Process.cmdline() first opens the process with
-PROCESS_QUERY_INFORMATION | PROCESS_VM_READ and reads the command line out of
-its PEB. Anti-cheat handle callbacks (Vanguard) strip PROCESS_VM_READ from
-handles to League processes and log the attempt. This module asks only for
-PROCESS_QUERY_LIMITED_INFORMATION and uses
-NtQueryInformationProcess(ProcessCommandLineInformation), which needs no
-memory access (Windows 8.1+).
-"""
-
 import ctypes
 import os
 from ctypes import wintypes
@@ -55,7 +41,7 @@ def _load_api():
         wintypes.ULONG,
         ctypes.POINTER(wintypes.ULONG),
     ]
-    ntdll.NtQueryInformationProcess.restype = ctypes.c_long  # NTSTATUS, signed
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
 
     shell32.CommandLineToArgvW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
     shell32.CommandLineToArgvW.restype = ctypes.POINTER(wintypes.LPWSTR)
@@ -65,7 +51,6 @@ def _load_api():
 
 
 def _split_command_line(text: str) -> List[str]:
-    """Split like psutil's use_peb=False path (CommandLineToArgvW)."""
     if not text:
         return []
     kernel32, _, shell32 = _load_api()
@@ -82,7 +67,6 @@ def _split_command_line(text: str) -> List[str]:
 def _read_command_line(handle) -> Optional[str]:
     _, ntdll, _ = _load_api()
     size = wintypes.ULONG(0)
-    # First call reports the needed size (STATUS_INFO_LENGTH_MISMATCH).
     ntdll.NtQueryInformationProcess(
         handle, _PROCESS_COMMAND_LINE_INFORMATION, None, 0, ctypes.byref(size)
     )
@@ -98,15 +82,10 @@ def _read_command_line(handle) -> Optional[str]:
             if not string.Buffer or not string.Length:
                 return ""
             return ctypes.wstring_at(string.Buffer, string.Length // 2)
-        # Size grew between calls: retry with the size just reported.
     return None
 
 
 def query_cmdline(pid: int) -> Optional[List[str]]:
-    """Return *pid*'s argv, or None if it cannot be read.
-
-    Never requests PROCESS_VM_READ. Returns None on non-Windows systems.
-    """
     if os.name != "nt" or pid <= 0:
         return None
     kernel32, _, _ = _load_api()

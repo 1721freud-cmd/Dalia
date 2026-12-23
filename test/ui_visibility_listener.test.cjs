@@ -1,7 +1,3 @@
-// DALIA-UI must not leave a document "visibilitychange" listener behind each
-// time the skin observer is stopped (InProgress) and started again:
-//   node --test test/ui_visibility_listener.test.cjs
-// DALIA_UI_PLUGIN=<path> runs it against another copy of the plugin.
 "use strict";
 
 const test = require("node:test");

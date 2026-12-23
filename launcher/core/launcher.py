@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import logging
@@ -25,12 +24,10 @@ updater_log = get_named_logger("updater", prefix="log_updater")
 
 @contextmanager
 def _route_logger(source: logging.Logger, target: logging.Logger) -> Iterator[None]:
-    """Temporarily write *source* records through *target*'s handlers."""
     added = [handler for handler in target.handlers if handler not in source.handlers]
     previous_level = source.level
     for handler in added:
         source.addHandler(handler)
-    # Only open the level up to DEBUG; a logger already at TRACE (debug log mode) must keep TRACE records
     if source.getEffectiveLevel() > logging.DEBUG:
         source.setLevel(logging.DEBUG)
     try:
@@ -46,7 +43,6 @@ MB_TOPMOST = 0x00040000
 
 
 def _show_error(message: str) -> None:
-    """Show error dialog to user"""
     try:
         user32.MessageBoxW(
             None,
@@ -61,12 +57,6 @@ def _show_error(message: str) -> None:
 
 
 def run_launcher(test_download_fail: bool = False, sync_skins: bool = True) -> None:
-    """Display the Win32 update dialog and perform startup checks.
-
-    Args:
-        test_download_fail: If True, force skin download to fail (for testing)
-        sync_skins: False skips the skin library check (--no-download-skins)
-    """
     if sys.platform != "win32":
         log.debug("Win32 launcher skipped on non-Windows platform.")
         return
@@ -111,7 +101,7 @@ def _run_launcher_dialog(test_download_fail: bool, *, holds_instance_lock: bool 
             except SystemExit:
                 updater_log.info("Launcher sequence exiting due to SystemExit.")
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 result["error"] = exc
                 log.error(f"Launcher error: {exc}", exc_info=True)
                 _show_error(f"Failed to prepare Dalia:\n\n{exc}")

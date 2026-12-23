@@ -1,7 +1,3 @@
-/**
- * @name Dalia-UI
- * @description Interface unlocker for Pengu Loader
- */
 (function enableLockedSkinPreview() {
   const LOG_PREFIX = "[Dalia-UI][skin-preview]";
   const INLINE_ID = "lpp-ui-unlock-skins-css-inline";
@@ -12,8 +8,6 @@
 
   const LOADER_LABEL = "Rose";
 
-  // The loader's own module draws a welcome box, a command list and a loading
-  // label under another name: they show Dalia's, without outside links.
   function brandLoader(shadowRoot) {
     shadowRoot.querySelectorAll("a[href]").forEach((link) => {
       if (/discord\.gg|ko-fi\.com|github\.com/.test(link.getAttribute("href"))) {
@@ -90,9 +84,6 @@
     log.info("received base skin skip request from dalia");
   }
 
-  // TODO Preferably move bridge communication logic and websocket interception to a separate Pengu plugin like DALIA-CORE,
-  // which provides a simple interface for adding custom observers for bridge and socket instead of duplicating this kind
-  // of code over all the plugins; this will do for now though
   function interceptChampSelectWebsocket() {
     window.rcp.postInit("rcp-fe-lol-champ-select", (api) => {
       try {
@@ -105,23 +96,9 @@
             if (payload[1] == "OnJsonApiEvent") {
               const eventData = payload[2];
               if (eventData["uri"] == "/lol-champ-select/v1/skin-selector-info") {
-                // // **Bridge-less implementation** (don't use: bridge implementation is more reliable)
-                //
-                // const data = eventData["data"];
-                // 
-                // data is null in event type DELETE
-                // check if base skin
-                // if (data?.["selectedSkinId"] % 1000 == 0) {
-                //   log.info("skipping base skin");
-                //   // skip delegation
-                //   return;
-                // }
-
-                // Not a DELETE event
                 if (eventData["data"]?.["selectedSkinId"] != 0) {
                   if (Date.now() - lastBaseSkinSkipRequest < BASE_SKIN_SKIP_REQUEST_TIME_WINDOW_MS) {
                     log.info("skipping base skin");
-                    // skip delegation
                     return;
                   } else {
                     log.info("not skipping base skin: no request received from dalia (in time)");
@@ -147,7 +124,6 @@
       position: relative;
     }
 
-    /* Prevent active state styling for Golden Dalia */
     lol-uikit-navigation-item.menu_item_Golden\\ Dalia .section.active::before,
     lol-uikit-navigation-item.menu_item_Golden\\ Dalia .section.active::after,
     lol-uikit-navigation-item.menu_item_Golden\\ Dalia .section.active,
@@ -158,7 +134,6 @@
       background-image: none !important;
     }
 
-    /* Prevent hover state from showing navigation pointer */
     lol-uikit-navigation-item.menu_item_Golden\\ Dalia .section:hover::after {
       opacity: 0 !important;
       background: none !important;
@@ -190,14 +165,12 @@
       transition: filter 0.25s ease;
     }
 
-    /* Hover glow effect for owned skins (matching official client) */
     .skin-selection-carousel .skin-selection-item:not(.disabled):not([aria-disabled="true"]):not(.skin-selection-item-selected):hover .skin-selection-thumbnail {
       filter: brightness(1.2) saturate(1.1) !important;
       -webkit-filter: brightness(1.2) saturate(1.1) !important;
       transition: filter 0.25s ease;
     }
 
-    /* Hover glow effect for unowned skins (identical to owned - override base filters on hover) */
     .skin-selection-carousel .skin-selection-item.disabled:not(.skin-selection-item-selected):hover .skin-selection-thumbnail,
     .skin-selection-carousel .skin-selection-item[aria-disabled="true"]:not(.skin-selection-item-selected):hover .skin-selection-thumbnail {
       filter: brightness(1.2) saturate(1.1) !important;
@@ -225,12 +198,6 @@
       pointer-events: none !important;
     }
 
-    /* Until a champion is locked in, the client keeps the skin carousel in the
-       page, over the champion grid, invisible and inert: its wrapper is
-       ".champion-select .hidden" (opacity 0, pointer-events none). The rules
-       that make unowned skins clickable (above) and Dalia's buttons on the tiles
-       force pointer-events back on, so the hidden tiles took the clicks meant
-       for the grid: nothing in a hidden carousel takes one. */
     .champion-select .hidden .skin-select,
     .champion-select .hidden .skin-select *,
     .champion-select .hidden .skin-select .skin-selection-carousel .skin-selection-item,
@@ -286,7 +253,6 @@
       box-shadow: inset 0 0 0 1px rgba(1, 10, 19, 0.6);
     }
 
-    /* Golden border on hover for all skins (matching official client) */
     .skin-selection-carousel .skin-selection-item:not(.skin-selection-item-selected):hover .lpp-skin-border {
       border: 2px solid transparent;
       border-image-source: linear-gradient(0deg, #c8aa6e 0%, #c89b3c 44%, #a07b32 59%, #785a28 100%);
@@ -309,7 +275,6 @@
       display: none !important;
       pointer-events: none !important;
     }
-    /* Dalia owns chroma selection; keep the native client flyout closed. */
     .shared-skin-chroma-modal {
       display: none !important;
       pointer-events: none !important;
@@ -318,7 +283,6 @@
       display: none !important;
     }
 
-    /* Remove grey filters and locks */
     .thumbnail-wrapper {
       filter: grayscale(0) saturate(1) contrast(1) !important;
       -webkit-filter: grayscale(0) saturate(1) contrast(1) !important;
@@ -342,7 +306,6 @@
       clip-path: inset(-200px -9999px -9999px -9999px) !important;
     }
 
-    /* Rift Classic (JADE) champ select uses a separate skins-pane carousel */
     .skins-pane .skins-pane__locked-overlay,
     .skins-pane .skins-pane__locked-icon {
       display: none !important;
@@ -477,7 +440,6 @@
   }
 
   function markSkinsAsOwned() {
-    // Remove unowned class and add owned class to thumbnail-wrapper elements
     document
       .querySelectorAll(".thumbnail-wrapper.unowned")
       .forEach((wrapper) => {
@@ -485,22 +447,16 @@
         wrapper.classList.add("owned");
       });
 
-    // Replace purchase-available with active
     document.querySelectorAll(".purchase-available").forEach((element) => {
       element.classList.remove("purchase-available");
       element.classList.add("active");
     });
 
-    // Remove purchase-disabled class from any element
     document.querySelectorAll(".purchase-disabled").forEach((element) => {
       element.classList.remove("purchase-disabled");
     });
   }
 
-  // Swiftplay: the lobby only stores skins the account owns, so a slot's banner
-  // keeps the owned skin's splash when another skin is picked in the carousel.
-  // Remember the pick per banner (keyed by the splash the client shows) and
-  // show the picked skin's splash instead, as the game will.
   const swiftplayBanners = new Map();
 
   function champFolder(src) {
@@ -514,7 +470,6 @@
     return match ? match[1].replace("_splash_tile_", "_splash_centered_") : null;
   }
 
-  // The splash the client itself set, even after we replaced it
   function clientSplash(img) {
     const src = img.getAttribute("src");
     return img.dataset.daliaBanner && src === img.dataset.daliaBanner ? img.dataset.daliaOriginal : src;
@@ -538,7 +493,7 @@
     document.querySelectorAll('img[src*="_splash_centered_"]').forEach((img) => {
       const src = img.getAttribute("src");
       if (src !== img.dataset.daliaBanner) {
-        img.dataset.daliaOriginal = src; // the client set a new splash
+        img.dataset.daliaOriginal = src;
       }
       const picked = swiftplayBanners.get(img.dataset.daliaOriginal);
       if (picked && src !== picked) {
@@ -558,7 +513,6 @@
     document.querySelectorAll(".vng-age-rating-container").forEach((el) => el.remove());
   }
 
-  // Rift Classic shows the client's "Disabled" subtitle for unowned skins even after Dalia unlocks them.
   const CLASSIC_ENABLED_LABELS = {
     pt: "Habilitada",
     es: "Habilitada",
@@ -605,16 +559,12 @@
 
     relabelClassicLockedSkin();
 
-    // Mark skins as owned in Swiftplay
     markSkinsAsOwned();
     syncSwiftplayBanners();
 
-    // Remove age rating classes when in champ select
     removeAgeRatingInChampSelect();
   }
 
-  // The client changes its page in bursts of hundreds of mutations: scan at the
-  // first one, then once per SCAN_GAP_MS, instead of at each of them
   const SCAN_GAP_MS = 50;
 
   function spaced(scan) {
@@ -648,7 +598,6 @@
       attributeFilter: ["class"],
     });
 
-    // Re-scan periodically as a safety net (LCU sometimes swaps DOM wholesale)
     const intervalId = setInterval(scanSkinSelection, 500);
 
     const handleResize = () => {
@@ -663,7 +612,6 @@
     };
     document.addEventListener("visibilitychange", handleVisibilityChange, false);
 
-    // Return cleanup in case we ever need it
     return () => {
       observer.disconnect();
       requestScan.cancel();
@@ -673,9 +621,6 @@
     };
   }
 
-  // Observer lifecycle - only run during ChampSelect/FINALIZATION.
-  // See GitHub issue #22: the 500ms poll + MutationObserver steal CPU
-  // from the League game process during matches.
   let skinObserverCleanup = null;
 
   function startSkinObserverGated() {
@@ -696,9 +641,6 @@
   function handlePhaseChangeFromPython(data) {
     const phase = data && data.phase;
     if (!phase) return;
-    // Stop only during actively-playing InProgress.  markSkinsAsOwned() is
-    // Swiftplay-specific and runs during Lobby phase, so we can't restrict
-    // to ChampSelect.  See GitHub issue #22.
     if (phase === "InProgress") {
       stopSkinObserverGated();
     } else {
@@ -707,12 +649,10 @@
   }
 
   function attachGoldenDaliaListeners(navItem) {
-    // Check if listeners already attached
     if (navItem.dataset.lppDiscordAttached === "true") {
       return;
     }
 
-    // Add click handler to nav item - open settings panel
     navItem.addEventListener(
       "click",
       (e) => {
@@ -721,7 +661,6 @@
           lastActiveNavItem.setAttribute("daliaLastActive", true);
         }
 
-        // Dispatch event to open settings panel
         const event = new CustomEvent("dalia-open-settings", {
           detail: { navItem: navItem },
           bubbles: true,
@@ -731,9 +670,8 @@
         log.info("Dispatched dalia-open-settings event from Golden Dalia button");
       },
       true
-    ); // Use capture phase to intercept early
+    );
 
-    // Also prevent section click from bubbling up - wait for section to exist
     const setupSectionHandlers = () => {
       const section = navItem.querySelector(".section");
       if (section && !section.dataset.lppDiscordHandler) {
@@ -745,7 +683,6 @@
             e.stopPropagation();
             e.preventDefault();
 
-            // Dispatch event to open settings panel
             const event = new CustomEvent("dalia-open-settings", {
               detail: { navItem: navItem },
               bubbles: true,
@@ -756,13 +693,11 @@
               "Dispatched dalia-open-settings event from Golden Dalia section"
             );
 
-            // Prevent active class
             section.classList.remove("active");
           },
           true
         );
 
-        // Watch for active class being added and remove it immediately
         const activeObserver = new MutationObserver((mutations) => {
           mutations.forEach((mutation) => {
             if (
@@ -781,14 +716,12 @@
           attributeFilter: ["class"],
         });
 
-        // Store observer reference for cleanup if needed
         navItem.dataset.lppActiveObserver = "true";
         return true;
       }
       return false;
     };
 
-    // Try immediately, then watch for section to appear
     if (!setupSectionHandlers()) {
       const sectionObserver = new MutationObserver(() => {
         if (setupSectionHandlers()) {
@@ -801,14 +734,12 @@
         subtree: true,
       });
 
-      // Also try after a short delay (Ember might take time to initialize)
       setTimeout(() => {
         setupSectionHandlers();
         sectionObserver.disconnect();
       }, 500);
     }
 
-    // Mark as attached
     navItem.dataset.lppDiscordAttached = "true";
   }
 
@@ -824,7 +755,6 @@
       return true;
     }
 
-    // A text tab like the client's own, next to LoL
     const navItem = document.createElement("lol-uikit-navigation-item");
     navItem.id = `ember${Date.now()}`;
     navItem.className =
@@ -839,12 +769,10 @@
   }
 
   function setupNavObserver() {
-    // Try to inject immediately
     if (injectGoldenDaliaNavItem()) {
       return;
     }
 
-    // If not found, observe for nav menu creation
     const observer = new MutationObserver(() => {
       if (injectGoldenDaliaNavItem()) {
         observer.disconnect();
@@ -856,7 +784,6 @@
       subtree: true,
     });
 
-    // Also check periodically as a safety net
     const intervalId = setInterval(() => {
       if (injectGoldenDaliaNavItem()) {
         clearInterval(intervalId);
@@ -864,7 +791,6 @@
       }
     }, 500);
 
-    // Cleanup after a reasonable time
     setTimeout(() => {
       observer.disconnect();
       clearInterval(intervalId);
@@ -874,29 +800,23 @@
   let _initializing = false;
   let _initialized = false;
   let _retryCount = 0;
-  const MAX_RETRIES = 100; // Maximum number of retry attempts
+  const MAX_RETRIES = 100;
 
   async function init() {
-    // Prevent multiple concurrent initializations (but allow recursive retry)
     if (_initialized) {
       return;
     }
-    // If already initializing, only proceed if this is a recursive retry call
-    // (indicated by document being ready now when it wasn't before)
     if (_initializing) {
-      // Allow recursive call to proceed only if document is now ready
       if (!document || !document.head) {
-        // Check retry limit to prevent unbounded retries
         if (_retryCount >= MAX_RETRIES) {
           log.error(
             `Init failed: Maximum retry count (${MAX_RETRIES}) reached. Document still not ready.`
           );
           _initializing = false;
-          _retryCount = 0; // Reset for next attempt
+          _retryCount = 0;
           return;
         }
         _retryCount++;
-        // Still not ready, schedule another retry
         requestAnimationFrame(() => {
           init().catch((err) => {
             log.error("Init failed:", err);
@@ -905,25 +825,19 @@
         });
         return;
       }
-      // Document is now ready, proceed with initialization
     } else {
-      // First call - set flag BEFORE document check to prevent race condition
       _initializing = true;
-      // Don't reset retry counter here - it should persist across retries
-      // Only reset on successful initialization
 
       if (!document || !document.head) {
-        // Check retry limit BEFORE incrementing to prevent unbounded retries
         if (_retryCount >= MAX_RETRIES) {
           log.error(
             `Init failed: Maximum retry count (${MAX_RETRIES}) reached. Document still not ready.`
           );
           _initializing = false;
-          _retryCount = 0; // Reset for next attempt
+          _retryCount = 0;
           return;
         }
         _retryCount++;
-        // Use synchronous wrapper to prevent multiple concurrent schedules
         requestAnimationFrame(() => {
           init().catch((err) => {
             log.error("Init failed:", err);
@@ -935,10 +849,8 @@
     }
     
     try {
-      // Wait for bridge to be available (provides port)
       const bridge = await waitForBridge();
 
-      // Subscribe to skip-base-skin messages from the shared bridge
       bridge.subscribe("skip-base-skin", handleSkipBaseSkin);
       bridge.subscribe("phase-change", handlePhaseChangeFromPython);
       setupLoaderBranding();
@@ -947,16 +859,14 @@
       loadClassicEnabledLabel();
       injectInlineRules();
       scanSkinSelection();
-      // Default-on: first phase-change from Python will shut the observer
-      // off again if we're already in-game.  See issue #22.
       startSkinObserverGated();
       setupNavObserver();
       log.info("skin preview overrides active");
       _initialized = true;
-      _retryCount = 0; // Reset retry counter on success
+      _retryCount = 0;
     } catch (err) {
       log.error("Init failed:", err);
-      throw err; // Re-throw to propagate error to .catch() handlers
+      throw err;
     } finally {
       _initializing = false;
     }

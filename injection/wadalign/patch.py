@@ -1,42 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Write a patch into the game's WADs in place, and take it back out
-(WadAlign's tools/swap_wad.py --applied, made safe to run inside Dalia).
-
-While a patch is applied, the original bytes of its slots are kept and
-applied.json says where they go back: the json's presence marks a patch as
-applied (the record). The originals are in <state dir>/originals.pack, where a
-patch built ahead puts them before the threshold (keep_originals: a store of
-slots' bytes by their digest, so the threshold copies nothing), else in
-<state dir>/applied.bin, written with the record. All of it is written and
-flushed to disk before the first byte of a game file changes, so a Dalia that
-is killed or crashes leaves what the next restore needs (Dalia restores at its
-next start). The record is only dropped once nothing of the patch is left in
-the game's files, or when it cannot be read at all (the build then refuses a
-game file that still holds a patch: see build.GameFilesPatched).
-
-The game's files themselves are not flushed to disk when a patch is written
-(they are when it is taken out): the game reads what was written either way,
-and after a power cut the record and the originals, which are on disk, put
-back whatever the slots then hold.
-
-Nothing is written, nor recorded, unless every WAD can be opened for writing,
-is the version the patch was built for (same size, same header and table of
-contents) and every slot still holds the game's bytes. The patch's hosts (Global, the maps) are written first and the
-champions' WADs last, and taken back out in the reverse order, stopping at the
-first WAD that cannot be restored: the game never finds a champion's skin0.bin
-linking to files that are not there.
-
-A slot's bytes always keep the slot's XXH3_64, so a table of contents that did
-not change means the slot's original bytes are still the right ones: restore
-writes them back whatever the slot holds now (the patch's bytes, or a slot left
-half-written by a crash). A WAD whose table changed, or that is gone from a
-game folder that is still there, was replaced by a game update or a repair:
-there is nothing of ours left in it. A WAD whose whole folder is gone (a drive
-not mounted, the game moved) is kept for later, and looked for in the game's
-current folder.
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -56,74 +17,47 @@ from .wad import content_digest, head_and_toc_of, read_head_and_toc
 
 log = get_logger()
 
-# 2: slots are told by wad.content_digest (orig_digest, new_digest), where 1
-# kept a SHA-256 (orig_sha256, new_sha256), and an original can be in the pack
 STATE_VERSION = 2
 STATE_JSON = "applied.json"
 STATE_BIN = "applied.bin"
 STATE_PACK = "originals.pack"
-# The pack is started over above this size, when no patch is applied
 PACK_LIMIT = 512 * 1024 * 1024
 
-# A WAD another program holds (an antivirus scan, the game) is retried this
-# long before giving up
 LOCK_RETRY_S = 0.25
 
 
 class PatchError(Exception):
-    """The patch cannot be written, or taken back out."""
+    pass
 
 
 class WadLocked(PatchError):
-    """A game WAD is held by another program (League, an antivirus)."""
+    pass
 
 
 class PatchRecordLost(PatchError):
-    """The record of an applied patch cannot be used: what it changed in the
-    game's files cannot be put back (a repair of the game does)."""
+    pass
 
 
 def _sha256(data: bytes) -> str:
-    # Not XXH3: a slot's original and patched bytes have the same XXH3_64 by design.
     return hashlib.sha256(data).hexdigest()
 
 
 def _same(row: dict, which: str, data: bytes) -> bool:
-    """Whether *data* is the bytes a record row names (*which*: "orig" or
-    "new"), by the digest the record was written with."""
     if f"{which}_digest" in row:
         return content_digest(data) == row[f"{which}_digest"]
-    return _sha256(data) == row.get(f"{which}_sha256")  # a record of version 1
+    return _sha256(data) == row.get(f"{which}_sha256")
 
 
 class OriginalsPack:
-    """Slots' original bytes, kept by their digest: one file, appended to.
-
-    A patch built ahead adds the bytes of its slots here before the threshold,
-    so applying it copies nothing. The same slot is kept once however many
-    patches use it. Each entry is [magic][digest: 16 bytes][size: u64][bytes]:
-    the file reads back alone, and what a crash left half-written at its end
-    is not an entry (the next entry is written over it).
-
-    An entry only counts (has) once this object has seen its bytes on disk:
-    it wrote and flushed them, or read them back and they match their digest.
-    One an earlier Dalia left is read back by add, ahead of the threshold, so a
-    file damaged since (a power cut, a disk fault) is found before anything
-    relies on it, and written again. The file is what is true: when it is not
-    the size this object left it at, it is read again and nothing it holds
-    counts until seen again.
-    """
-
     _MAGIC = b"RWO1"
     _HEAD = 4 + 16 + 8
 
     def __init__(self, path: Path):
         self.path = Path(path)
-        self._index: Optional[dict] = None  # digest -> (offset of the bytes, size)
-        self._end = 0  # where the last whole entry ends
-        self._size = 0  # the file's size when it was last read or written here
-        self._checked: set = set()  # the digests whose bytes this object saw on disk
-        # A build ahead adds to it while the injection may ask what it holds
+        self._index: Optional[dict] = None
+        self._end = 0
+        self._size = 0
+        self._checked: set = set()
         self._lock = threading.RLock()
 
     def size(self) -> int:
@@ -133,7 +67,6 @@ class OriginalsPack:
             return 0
 
     def _scan(self) -> None:
-        """Read the entries the file holds (its headers); changes nothing in it."""
         index: dict = {}
         end = 0
         size = self.size()
@@ -156,14 +89,11 @@ class OriginalsPack:
         self._checked = set()
 
     def refresh(self) -> None:
-        """Read the file again if it is not as this object left it."""
         with self._lock:
             if self._index is None or self.size() != self._size:
                 self._scan()
 
     def has(self, digest: str) -> bool:
-        """Whether the bytes under *digest* are kept, and were seen on disk
-        (as of the last refresh, add or read)."""
         with self._lock:
             return digest in self._checked
 
@@ -180,7 +110,6 @@ class OriginalsPack:
         return data if len(data) == where[1] and content_digest(data) == digest else None
 
     def add(self, items: List[tuple]) -> None:
-        """Keep each (digest, bytes): on disk, and counted, before it returns."""
         with self._lock:
             self.refresh()
             new = {}
@@ -188,9 +117,9 @@ class OriginalsPack:
                 if digest in self._checked or digest in new:
                     continue
                 if content_digest(data) != digest:
-                    continue  # never under a name that is not its own
+                    continue
                 if digest in self._index and self._read(digest) is not None:
-                    self._checked.add(digest)  # an earlier Dalia kept it, and it reads back
+                    self._checked.add(digest)
                     continue
                 new[digest] = data
             if not new:
@@ -199,7 +128,7 @@ class OriginalsPack:
             added = {}
             at = self._end
             with open(self.path, "r+b" if self.path.exists() else "w+b") as f:
-                f.truncate(at)  # what a crash left half-written goes
+                f.truncate(at)
                 f.seek(at)
                 for digest, data in new.items():
                     f.write(self._MAGIC + bytes.fromhex(digest) + struct.pack("<Q", len(data)))
@@ -208,18 +137,16 @@ class OriginalsPack:
                     at += self._HEAD + len(data)
                 f.flush()
                 os.fsync(f.fileno())
-            # An entry counts once it is on disk
             self._index.update(added)
             self._checked.update(added)
             self._end = self._size = at
 
     def read(self, digest: str) -> Optional[bytes]:
-        """The bytes kept under *digest*, checked; None when they are not there."""
         with self._lock:
             self.refresh()
             data = self._read(digest)
             if data is None:
-                self._scan()  # the file is what is true, not what this object remembers of it
+                self._scan()
                 data = self._read(digest)
             if data is not None:
                 self._checked.add(digest)
@@ -244,13 +171,11 @@ def _toc_sha256(head: bytes, toc: bytes) -> str:
 
 
 def _toc_id(path: str) -> str:
-    """Hash of a WAD's header and table of contents: which version of it the game has."""
     head, toc = read_head_and_toc(path)
     return _toc_sha256(head, toc)
 
 
 def _write_durably(path: Path, data: bytes) -> None:
-    """Write *path* whole or not at all: a temporary file, flushed, renamed over it."""
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "wb") as f:
         f.write(data)
@@ -260,7 +185,6 @@ def _write_durably(path: Path, data: bytes) -> None:
 
 
 def _open_rw(path: str, timeout: float, cancelled: Optional[Callable[[], bool]]):
-    """*path* opened for writing, retried while another program holds it."""
     deadline = time.monotonic() + timeout
     while True:
         try:
@@ -272,7 +196,6 @@ def _open_rw(path: str, timeout: float, cancelled: Optional[Callable[[], bool]])
 
 
 def _keep_times(path: str, times_ns) -> None:
-    """Give *path* back its access and modification times (best effort)."""
     if not times_ns:
         return
     try:
@@ -282,15 +205,11 @@ def _keep_times(path: str, times_ns) -> None:
 
 
 class PatchStore:
-    """The patch applied to the game's WADs, if any, and its originals."""
-
     def __init__(self, state_dir: Path):
         self.state_dir = Path(state_dir)
         self._json = self.state_dir / STATE_JSON
         self._bin = self.state_dir / STATE_BIN
         self.pack = OriginalsPack(self.state_dir / STATE_PACK)
-        # A patch is applied, taken out, or has its originals kept, one at a
-        # time: the pack is never started over under a patch that relies on it
         self._lock = threading.RLock()
 
     def applied(self) -> bool:
@@ -302,17 +221,13 @@ class PatchStore:
         except (OSError, ValueError):
             return []
 
-    # -- ahead of the threshold
 
     def keep_originals(self, patch: Patch) -> None:
-        """Keep, ahead of the threshold, the game's own bytes of the slots a
-        patch built ahead changes (those it still carries), on disk: applying
-        it then has nothing to copy. The patch lets go of them."""
         items = [(s.orig_digest, s.orig) for w in patch.wads for s in w.slots if s.orig is not None]
         with self._lock:
             try:
                 if not self.applied() and self.pack.size() > PACK_LIMIT:
-                    self.pack.start_over()  # nothing applied needs what it holds
+                    self.pack.start_over()
                 self.pack.add(items)
             except OSError as e:
                 log.debug(f"[WADALIGN] Could not keep the game's bytes ahead: {e} (the threshold saves them)")
@@ -320,17 +235,9 @@ class PatchStore:
             for s in w.slots:
                 s.orig = None
 
-    # -- apply
 
     def apply(self, patch: Patch, *, lock_timeout: float = 5.0,
               cancelled: Optional[Callable[[], bool]] = None) -> None:
-        """Write *patch* into the game's WADs, its slots' original bytes saved first.
-
-        *cancelled* is asked before each WAD is written (and while one is held
-        by another program): when it says so, the patch is taken back out.
-        Raises PatchError (nothing written, or everything taken back out) when
-        it cannot.
-        """
         with self._lock:
             self._apply(patch, lock_timeout, cancelled)
 
@@ -341,8 +248,6 @@ class PatchStore:
 
         recorded = False
         try:
-            # Each WAD is opened once, for the checks and for the write: a WAD
-            # another program holds is found before anything is recorded
             with contextlib.ExitStack() as opened:
                 files, state_wads, originals = self._checked(patch, opened, lock_timeout, cancelled)
                 try:
@@ -357,7 +262,6 @@ class PatchStore:
                         "wads": state_wads,
                     }, indent=2).encode("utf-8"))
                 except OSError as e:
-                    # Nothing of the game's changed yet
                     self.discard()
                     raise PatchError(f"cannot save the game's original bytes: {e}") from e
                 recorded = True
@@ -368,22 +272,18 @@ class PatchStore:
                     for s in w.slots:
                         f.seek(s.off)
                         f.write(s.data)
-                    # Handed to Windows, not flushed to disk: the game reads
-                    # what was written, and the record and the originals, which
-                    # are on disk, put back whatever the slots hold after a
-                    # power cut (see restore)
                     f.close()
-                    _keep_times(w.game, sw["times_ns"])  # once closed: closing sets the time
+                    _keep_times(w.game, sw["times_ns"])
             for w in patch.wads:
                 for s in w.slots:
-                    s.orig = None  # saved: nothing holds them in memory
+                    s.orig = None
         except BaseException as e:
             if not recorded:
-                raise  # nothing of the game's changed
+                raise
             log.warning(f"[WADALIGN] Writing the patch failed ({e}): taking it back out")
             try:
                 self.restore(lock_timeout=max(lock_timeout, 10.0))
-            except Exception as re:  # noqa: BLE001 - the record stays for the next restore
+            except Exception as re:
                 log.error(f"[WADALIGN] Could not take the patch back out yet: {re}")
             if isinstance(e, PatchError):
                 raise
@@ -395,14 +295,9 @@ class PatchStore:
 
     def _checked(self, patch: Patch, opened: contextlib.ExitStack, lock_timeout: float,
                  cancelled: Optional[Callable[[], bool]]):
-        """The patch's WADs, open for writing (closed by *opened*), once each
-        is the version the patch was built for and each slot holds the game's
-        own bytes; the record's rows, and the originals no build kept ahead.
-
-        Raises PatchError: nothing was written."""
         files, state_wads, originals = [], [], bytearray()
         final_dir = Path(patch.final_dir) if patch.final_dir else None
-        self.pack.refresh()  # what is kept ahead, as the file is now
+        self.pack.refresh()
         for w in patch.wads:
             name = os.path.basename(w.game)
             try:
@@ -422,7 +317,7 @@ class PatchStore:
                     row = {"off": s.off, "csz": s.csz,
                            "orig_digest": s.orig_digest, "new_digest": s.new_digest}
                     if self.pack.has(s.orig_digest):
-                        row["packed"] = True  # kept ahead (keep_originals): nothing to copy
+                        row["packed"] = True
                     else:
                         row["orig_at"] = len(originals)
                         originals += cur
@@ -442,13 +337,8 @@ class PatchStore:
             state_wads.append(row)
         return files, state_wads, bytes(originals)
 
-    # -- restore
 
     def _locate(self, w: dict, state: dict, final_dir: Optional[Path]) -> Optional[str]:
-        """Where the WAD of record row *w* is now: its recorded path when the file
-        is there, else the same file under the game's current DATA/FINAL (the
-        game moved), else its recorded path while its folder is there (the file
-        is gone: a game update); None when no folder of it is there."""
         game = w["game"]
         if os.path.isfile(game):
             return game
@@ -465,17 +355,6 @@ class PatchStore:
     def restore(self, *, lock_timeout: float = 10.0,
                 cancelled: Optional[Callable[[], bool]] = None,
                 final_dir: Optional[Path] = None) -> bool:
-        """Put back the original bytes of the applied patch's slots.
-
-        True when nothing of the patch is left in the game's WADs. False when a
-        WAD could not be restored yet (in use, its folder not there, the record
-        not readable right now): it and the WADs written before it stay in the
-        record for a later restore. *final_dir* is the game's current
-        DATA/FINAL, where a WAD is looked for when its recorded folder is gone.
-
-        Raises PatchRecordLost when the record cannot be used at all (it is
-        dropped then: the game's files need a repair if it changed them).
-        """
         with self._lock:
             return self._restore(lock_timeout, cancelled, final_dir)
 
@@ -488,14 +367,13 @@ class PatchStore:
             originals = self._bin.read_bytes()
         except FileNotFoundError as e:
             if not self.applied():
-                return True  # restored meanwhile
+                return True
             self.discard()
             raise PatchRecordLost(f"the saved original bytes are gone ({e})") from e
         except ValueError as e:
             self.discard()
             raise PatchRecordLost(f"the record of the applied patch cannot be read ({e})") from e
         except OSError as e:
-            # Most often an antivirus scanning it: the record stays for later
             log.warning(f"[WADALIGN] The record of the applied patch cannot be read right now: {e}")
             return False
         if not isinstance(state, dict) or not isinstance(state.get("wads"), list):
@@ -506,7 +384,6 @@ class PatchStore:
         if not bin_ok:
             self.discard()
             raise PatchRecordLost("the saved original bytes are damaged")
-        # The originals kept ahead, read (and checked) before anything is put back
         packed: dict = {}
         for w in state["wads"]:
             for row in w.get("slots", []) if isinstance(w, dict) else []:
@@ -523,8 +400,6 @@ class PatchStore:
             return originals[row["orig_at"]:row["orig_at"] + row["csz"]]
 
         wads = list(state["wads"])
-        # Champions first, hosts last: a WAD that cannot be restored stops the
-        # restore, so no champion is left linking to hosts already restored
         for i in range(len(wads) - 1, -1, -1):
             w = wads[i]
             name = os.path.basename(w.get("game", "?"))
@@ -576,16 +451,12 @@ class PatchStore:
                 try:
                     _write_durably(self._json, json.dumps(state, indent=2).encode("utf-8"))
                 except OSError as we:
-                    # The full record stays: restoring a WAD twice is harmless
                     log.warning(f"[WADALIGN] Could not update the record: {we}")
                 return False
         self.discard()
         return True
 
     def discard(self) -> None:
-        """Forget the applied patch (once nothing of it is left in the game's files).
-
-        The json goes first: without it, nothing counts as applied."""
         for p in (self._json, self._bin):
             try:
                 p.unlink()

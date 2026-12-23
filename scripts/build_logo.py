@@ -1,12 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Draws Dalia's logo (a dahlia seen from above) and writes every image made from
-it: the .exe's icon and the tray's two states.
-
-    python scripts/build_logo.py
-"""
-
 import math
 from pathlib import Path
 
@@ -17,8 +8,6 @@ ASSETS = ROOT / "assets"
 LOADER_ICON = ROOT / "vendor" / "PenguLoader-1.1.6" / "loader" / "Resources" / "icon_dalia.png"
 
 DRAWN = 2048
-# Each ring of petals, from the outside in: count, reach, width, turn
-# (reach and width are parts of the image's half)
 RINGS = [(12, 0.98, 0.25, 0.0), (12, 0.76, 0.21, 0.5), (8, 0.54, 0.20, 0.0), (6, 0.34, 0.17, 0.5)]
 SMALL_RINGS = [(8, 1.0, 0.36, 0.0), (8, 0.62, 0.26, 0.5)]
 READY = [(142, 28, 92), (196, 48, 120), (232, 92, 154), (250, 156, 192)]
@@ -27,7 +16,6 @@ READY_HEART, STARTING_HEART = (255, 205, 96), (214, 217, 226)
 
 
 def _petal(angle, reach, width):
-    """A pointed petal from the center, *reach* long and *width* wide each side"""
     half = DRAWN / 2
     steps = 40
     sides = ([], [])
@@ -53,7 +41,6 @@ def _circle(draw, radius, fill):
 
 
 def logo(size, colors=READY, heart=READY_HEART):
-    """The logo at *size*: fewer, wider petals when small"""
     small = size <= 32
     rings = SMALL_RINGS if small else RINGS
     shades = [colors[1], colors[3]] if small else colors

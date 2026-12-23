@@ -1,8 +1,3 @@
-"""Writing a patch into game WADs and taking it back out (injection.wadalign.patch).
-
-Every WAD here is a small stand-in built in a temporary folder: the tests never
-open a real game file.
-"""
 import hashlib
 import json
 import os
@@ -23,7 +18,6 @@ def sha(b: bytes) -> str:
 
 
 def make_wad(path: Path, chunks):
-    """A WAD v3 stand-in holding *chunks* (bytes) one after another; their slots."""
     n = len(chunks)
     head = bytearray(272)
     head[:4] = b"RW\x03\x04"
@@ -40,7 +34,6 @@ def make_wad(path: Path, chunks):
 
 
 def patch_for(path: Path, changes):
-    """A Patch putting each (slot, new bytes) of *changes* into the WAD at *path*."""
     head, toc = read_head_and_toc(str(path))
     data = path.read_bytes()
     wp = WadPatch(game=str(path), size=len(data), toc_sha256=sha(head + toc))
@@ -51,9 +44,6 @@ def patch_for(path: Path, changes):
 
 
 class _Watched:
-    """A game file opened for writing, whose writes are told to *on_write*
-    (which can fail them)."""
-
     def __init__(self, f, name, on_write):
         self._f, self._name, self._on_write = f, name, on_write
 
@@ -72,7 +62,6 @@ class _Watched:
 
 
 def watching_writes(on_write):
-    """Every write to a game file goes through *on_write*(the WAD's name) first."""
     real_open = patch_module._open_rw
 
     def opening(path, *args):
@@ -173,7 +162,7 @@ class PatchStoreTests(unittest.TestCase):
                 patch.object(patch_module, "_write_durably") as recorded:
             with self.assertRaises(WadLocked):
                 self.store.apply(self.patch, lock_timeout=0)
-        self.assertEqual(written, [])  # not even the host, opened before it
+        self.assertEqual(written, [])
         recorded.assert_not_called()
         self.assertEqual(self.host.read_bytes(), self.host_orig)
         self.assertFalse(self.store.applied())
@@ -192,7 +181,6 @@ class PatchStoreTests(unittest.TestCase):
 
     def test_a_crash_leaves_what_the_next_start_restores(self):
         self.store.apply(self.patch)
-        # A new Dalia (the old one was killed): only the state on disk is left
         self.assertTrue(PatchStore(self.root / "state").restore())
         self.assertEqual(self.host.read_bytes(), self.host_orig)
         self.assertEqual(self.champ.read_bytes(), self.champ_orig)
@@ -201,7 +189,7 @@ class PatchStoreTests(unittest.TestCase):
         self.store.apply(self.patch)
         data = bytearray(self.champ.read_bytes())
         off, _ = self.champ_slots[0]
-        data[off:off + 16] = b"C" * 16  # half the old bytes, half the new
+        data[off:off + 16] = b"C" * 16
         self.champ.write_bytes(bytes(data))
         self.assertTrue(self.store.restore())
         self.assertEqual(self.champ.read_bytes(), self.champ_orig)
@@ -290,7 +278,6 @@ class PatchStoreTests(unittest.TestCase):
 
         with patch.object(patch_module, "_open_rw", side_effect=locked):
             self.assertFalse(self.store.restore(lock_timeout=0))
-        # Annie's skin0.bin still links to Global's slots: they stay as the patch made them
         self.assertIn(b"b" * 64, self.host.read_bytes())
         state = json.loads((self.root / "state" / "applied.json").read_text())
         self.assertEqual([Path(w["game"]).name for w in state["wads"]], ["Global.wad.client", "Annie.wad.client"])
@@ -302,10 +289,10 @@ class PatchStoreTests(unittest.TestCase):
     def test_a_folder_that_is_gone_is_kept_for_later(self):
         self.store.apply(self.patch)
         away = self.root / "Champions.away"
-        self.champ.parent.rename(away)  # a drive not mounted
+        self.champ.parent.rename(away)
         self.assertFalse(self.store.restore())
         self.assertTrue(self.store.applied())
-        self.assertIn(b"b" * 64, self.host.read_bytes())  # stopped before the hosts
+        self.assertIn(b"b" * 64, self.host.read_bytes())
 
         away.rename(self.champ.parent)
         self.assertTrue(self.store.restore())
@@ -328,7 +315,6 @@ class PatchStoreTests(unittest.TestCase):
             if name == "Annie.wad.client":
                 raise SystemExit("Dalia killed")
 
-        # The rollback dies with Dalia too: only the record on disk is left
         with watching_writes(dies), \
                 patch.object(PatchStore, "restore", side_effect=SystemExit("Dalia killed")):
             with self.assertRaises(SystemExit):
@@ -344,7 +330,7 @@ class PatchStoreTests(unittest.TestCase):
 
         def cancelled():
             asked.append(True)
-            return len(asked) > 1  # the game appears after the first WAD
+            return len(asked) > 1
 
         with self.assertRaises(PatchError):
             self.store.apply(self.patch, cancelled=cancelled)
@@ -386,9 +372,6 @@ class LockedOpenTests(unittest.TestCase):
 
 
 class OriginalsKeptAheadTests(unittest.TestCase):
-    """A patch built ahead has the game's own bytes kept before the threshold:
-    applying it copies nothing, and restore still puts everything back."""
-
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -413,20 +396,19 @@ class OriginalsKeptAheadTests(unittest.TestCase):
     def test_the_threshold_copies_nothing_and_restore_reads_what_was_kept(self):
         patch_ = self.patch()
         self.store.keep_originals(patch_)
-        self.assertTrue(all(s.orig is None for w in patch_.wads for s in w.slots))  # let go of
+        self.assertTrue(all(s.orig is None for w in patch_.wads for s in w.slots))
 
         self.store.apply(patch_)
 
         self.assertEqual((self.root / "state" / "applied.bin").read_bytes(), b"")
         self.assertTrue(all(s.get("packed") for w in self.record()["wads"] for s in w["slots"]))
         self.assertIn(b"c" * 32, self.champ.read_bytes())
-        # Another Dalia, started after a crash, finds what it needs on disk
         self.assertTrue(PatchStore(self.root / "state").restore())
         self.assertEqual((self.host.read_bytes(), self.champ.read_bytes()), self.originals)
 
     def test_a_slot_not_kept_ahead_is_saved_at_the_threshold(self):
         patch_ = self.patch()
-        patch_.wads[1].slots[0].orig = None  # only the host's was kept
+        patch_.wads[1].slots[0].orig = None
         self.store.keep_originals(patch_)
 
         self.store.apply(self.patch())
@@ -457,13 +439,12 @@ class OriginalsKeptAheadTests(unittest.TestCase):
         pack.write_bytes(whole + b"RWO1" + b"\x11" * 16 + (500).to_bytes(8, "little") + b"half")
 
         again = PatchStore(self.root / "state")
-        again.keep_originals(self.patch())  # the entries before it are still found
+        again.keep_originals(self.patch())
         again.apply(self.patch())
         self.assertEqual((self.root / "state" / "applied.bin").read_bytes(), b"")
         self.assertTrue(again.restore())
         self.assertEqual((self.host.read_bytes(), self.champ.read_bytes()), self.originals)
 
-        # The next entry is written over it: the file reads back whole
         other = Patch(wads=[patch_for(self.host, [(self.host_slots[0], b"a" * 64)])], skins=["x"],
                       final_dir=str(self.root))
         digest = other.wads[0].slots[0].orig_digest
@@ -473,13 +454,12 @@ class OriginalsKeptAheadTests(unittest.TestCase):
         self.assertEqual(PatchStore(self.root / "state").pack.read(digest), b"A" * 64)
 
     def test_a_pack_another_store_started_over_is_read_again(self):
-        """What a store remembers of the file never stands for the file."""
         self.store.keep_originals(self.patch())
         other = PatchStore(self.root / "state")
         other.pack.start_over()
         host_only = Patch(wads=[patch_for(self.host, [(self.host_slots[1], b"b" * 64)])], skins=["x"],
                           final_dir=str(self.root))
-        other.keep_originals(host_only)  # the pack now holds the host's slot only
+        other.keep_originals(host_only)
 
         self.store.apply(self.patch())
 
@@ -490,7 +470,7 @@ class OriginalsKeptAheadTests(unittest.TestCase):
     def test_restore_reads_the_pack_as_it_is_on_disk(self):
         self.store.keep_originals(self.patch())
         other = PatchStore(self.root / "state")
-        other.pack.refresh()  # read before the patch's originals were all there
+        other.pack.refresh()
         more = Patch(wads=[patch_for(self.host, [(self.host_slots[0], b"a" * 64)])], skins=["x"],
                      final_dir=str(self.root))
         self.store.keep_originals(more)
@@ -504,11 +484,11 @@ class OriginalsKeptAheadTests(unittest.TestCase):
         size = self.store.pack.size()
 
         later = PatchStore(self.root / "state")
-        later.apply(self.patch())  # nothing read them back yet: saved at the threshold
+        later.apply(self.patch())
         self.assertEqual((self.root / "state" / "applied.bin").read_bytes(), b"B" * 64 + b"C" * 32)
         self.assertTrue(later.restore())
 
-        later.keep_originals(self.patch())  # read back, not written again
+        later.keep_originals(self.patch())
         self.assertEqual(later.pack.size(), size)
         later.apply(self.patch())
         self.assertEqual((self.root / "state" / "applied.bin").read_bytes(), b"")
@@ -519,7 +499,7 @@ class OriginalsKeptAheadTests(unittest.TestCase):
         self.store.keep_originals(self.patch())
         pack = self.root / "state" / "originals.pack"
         whole = bytearray(pack.read_bytes())
-        whole[-1] ^= 0xFF  # the champion's slot, damaged on disk
+        whole[-1] ^= 0xFF
         pack.write_bytes(bytes(whole))
 
         later = PatchStore(self.root / "state")
@@ -532,7 +512,7 @@ class OriginalsKeptAheadTests(unittest.TestCase):
 
     def test_bytes_are_never_kept_under_a_digest_that_is_not_theirs(self):
         patch_ = self.patch()
-        patch_.wads[1].slots[0].orig = b"X" * 32  # not what the digest names
+        patch_.wads[1].slots[0].orig = b"X" * 32
         self.store.keep_originals(patch_)
 
         self.store.apply(self.patch())
@@ -542,7 +522,7 @@ class OriginalsKeptAheadTests(unittest.TestCase):
         self.assertEqual((self.host.read_bytes(), self.champ.read_bytes()), self.originals)
 
     def test_the_pack_is_not_started_over_under_an_applied_patch(self):
-        again = self.patch()  # of the game's own bytes, as a build makes it
+        again = self.patch()
         self.store.keep_originals(self.patch())
         self.store.apply(self.patch())
         size = self.store.pack.size()
@@ -553,12 +533,11 @@ class OriginalsKeptAheadTests(unittest.TestCase):
         self.assertTrue(self.store.restore())
         self.assertEqual((self.host.read_bytes(), self.champ.read_bytes()), self.originals)
 
-        with patch.object(patch_module, "PACK_LIMIT", 1):  # nothing applied: started over, kept again
+        with patch.object(patch_module, "PACK_LIMIT", 1):
             self.store.keep_originals(self.patch())
         self.assertEqual(self.store.pack.size(), size)
 
     def test_a_record_an_older_dalia_wrote_is_still_restored(self):
-        """Version 1: SHA-256 of each slot, every original in applied.bin"""
         self.store.apply(self.patch())
         state = self.record()
         originals = (self.root / "state" / "applied.bin").read_bytes()

@@ -7,9 +7,6 @@ from threads.websocket.websocket_connection import WebSocketConnection
 
 
 class RefusalWarningTests(unittest.TestCase):
-    """The ticker retries every tick inside the threshold window, so a refused
-    injection repeated its WARNING hundreds of times per game"""
-
     def setUp(self):
         self.state = SharedState()
         self.state.locked_champ_id = 60055

@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-LCU disconnection handler
-"""
-
 from state import SharedState, AppStatus
 from lcu import LCUSkinScraper
 from utils.core.logging import get_logger
@@ -12,12 +6,9 @@ log = get_logger()
 
 
 def create_lcu_disconnection_handler(state: SharedState, skin_scraper: LCUSkinScraper, app_status: AppStatus):
-    """Create and return LCU disconnection handler function"""
     def on_lcu_disconnected():
-        """Handle LCU disconnection - reset UI detection status"""
         log.info("[Main] LCU disconnected - resetting UI state")
 
-        # Reset shared state fields that influence UI detection
         state.phase = None
         state.hovered_champ_id = None
         state.locked_champ_id = None
@@ -59,7 +50,6 @@ def create_lcu_disconnection_handler(state: SharedState, skin_scraper: LCUSkinSc
         state.champion_exchange_triggered = False
         state.injection_completed = False
 
-        # Clear collection state safely
         try:
             state.locks_by_cell.clear()
         except Exception:
@@ -81,7 +71,6 @@ def create_lcu_disconnection_handler(state: SharedState, skin_scraper: LCUSkinSc
         except Exception:
             state.swiftplay_extracted_mods = []
 
-        # Reset UI detection thread cache/connection
         if getattr(state, "ui_skin_thread", None) is not None:
             try:
                 state.ui_skin_thread.clear_cache()
@@ -92,7 +81,6 @@ def create_lcu_disconnection_handler(state: SharedState, skin_scraper: LCUSkinSc
             except Exception as e:
                 log.debug(f"[Main] Failed to reset skin monitor thread after disconnection: {e}")
 
-        # Tear down any existing UI overlay so it can be recreated cleanly
         try:
             from ui.core.user_interface import get_user_interface
 
@@ -114,7 +102,6 @@ def create_lcu_disconnection_handler(state: SharedState, skin_scraper: LCUSkinSc
         except Exception as e:
             log.debug(f"[Main] Unable to access UI instance during disconnection: {e}")
 
-        # Update tray status (forces icon refresh if needed)
         if app_status:
             try:
                 app_status.update_status(force=True)
@@ -122,4 +109,3 @@ def create_lcu_disconnection_handler(state: SharedState, skin_scraper: LCUSkinSc
                 log.debug(f"[Main] Failed to update app status after disconnection: {e}")
     
     return on_lcu_disconnected
-

@@ -1,12 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Repository Downloader
-Syncs the skin library from LeagueSkins' manifest (utils.download.skin_sync):
-only the files that differ are downloaded, from raw.githubusercontent.com, with
-no GitHub API call.
-"""
-
 import os
 from pathlib import Path
 from typing import Callable, Optional, Dict
@@ -20,21 +11,14 @@ ProgressCallback = Callable[[int, Optional[str]], None]
 
 
 class RepoDownloader:
-    """Keeps the local skin library (skins/, classic/ and resources/) in sync with LeagueSkins"""
-    
     def __init__(
         self,
         target_dir: Path = None,
         progress_callback: Optional[ProgressCallback] = None,
     ):
-        # Use user data directory for skins to avoid permission issues
-        # (made absolute without the disk, so a folder keeps the spelling it was
-        # given: _resolve_local_path checks the library's paths against it)
         self.target_dir = Path(os.path.abspath(target_dir or get_skins_dir()))
         self.progress_callback = progress_callback
 
-        # Rift Classic skins (the repository's classic/ folder) and the resources
-        # folder sit next to the skins (a library given its own folder keeps them there)
         self.classic_dir = Path(os.path.abspath(get_classic_skins_dir() if target_dir is None else self.target_dir.parent / "classic"))
         self.resources_dir = Path(os.path.abspath((get_user_data_dir() if target_dir is None else self.target_dir.parent) / "resources"))
     
@@ -45,7 +29,6 @@ class RepoDownloader:
         self.progress_callback(int(bounded), message)
 
     def _resolve_local_path(self, repo_path: str) -> Optional[Path]:
-        """Map a repo-relative path (skins/..., classic/... or resources/...) to a local path."""
         if repo_path.startswith('skins/'):
             base_dir, relative = self.target_dir, repo_path[len('skins/'):]
         elif repo_path.startswith('classic/'):
@@ -54,19 +37,12 @@ class RepoDownloader:
             base_dir, relative = self.resources_dir, repo_path[len('resources/'):]
         else:
             return None
-        # Checked without the disk (join_within): resolving each of the library's
-        # 11000 paths took 4s, twice per start
         local_path = join_within(base_dir, relative)
         if local_path is None:
             log.warning(f"Skipping repository path outside the target folder: {repo_path}")
         return local_path
 
     def sync_from_manifest(self) -> Optional[bool]:
-        """Sync the library from LeagueSkins' manifest (utils.download.skin_sync).
-
-        None when no listing could be read; else whether every file is in place
-        (a sync GitHub throttled resumes at the next start).
-        """
         from utils.download.skin_sync import SkinSync
 
         sync = SkinSync(
@@ -79,8 +55,6 @@ class RepoDownloader:
         return None if result is None else result.complete
 
     def download_incremental_updates(self, force_update: bool = False) -> bool:
-        """Sync the library from the manifest (a missing library is downloaded
-        the same way). False when it could not be read: the library stays as it is."""
         try:
             synced = self.sync_from_manifest()
             if synced is None:
@@ -94,7 +68,6 @@ class RepoDownloader:
             return False
     
     def get_skin_stats(self) -> dict:
-        """Get statistics about downloaded skins (total IDs per champion)"""
         if not self.target_dir.exists():
             return {}
         
@@ -107,38 +80,24 @@ class RepoDownloader:
         return stats
     
     def get_detailed_stats(self) -> Dict[str, int]:
-        """
-        Get detailed statistics categorizing base skins and chromas from new merged format
-        
-        Structure:
-        - Base skin: {champion_id}/{skin_id}/{skin_id}.zip and {skin_id}.png
-        - Chroma: {champion_id}/{skin_id}/{chroma_id}/{chroma_id}.zip and {chroma_id}.png
-        
-        Returns:
-            Dict with keys: 'total_skins', 'total_chromas', 'total_ids', 'total_previews'
-        """
         if not self.target_dir.exists():
             return {'total_skins': 0, 'total_chromas': 0, 'total_ids': 0, 'total_previews': 0}
         
-        total_skins = 0  # Base skins only (zip files in skin subdirectories)
-        total_chromas = 0  # Chromas only (zip files in chroma subdirectories)
-        total_previews = 0  # All preview images (png files)
+        total_skins = 0
+        total_chromas = 0
+        total_previews = 0
         
         for champion_dir in self.target_dir.iterdir():
             if not champion_dir.is_dir():
                 continue
             
-            # Count skins and chromas in skin subdirectories
-            # Structure: {champion_id}/{skin_id}/{skin_id}.zip and {skin_id}.png
             for skin_dir in champion_dir.iterdir():
                 if not skin_dir.is_dir():
                     continue
                 
-                # Check if this is a skin directory (contains only numeric name)
                 try:
-                    int(skin_dir.name)  # If this succeeds, it's a skin ID directory
+                    int(skin_dir.name)
                     
-                    # Count base skin files
                     skin_zip = skin_dir / f"{skin_dir.name}.zip"
                     skin_fantome = skin_dir / f"{skin_dir.name}.fantome"
                     skin_png = skin_dir / f"{skin_dir.name}.png"
@@ -148,12 +107,10 @@ class RepoDownloader:
                     if skin_png.exists():
                         total_previews += 1
 
-                    # Count chromas in this skin's chroma subdirectories
-                    # Structure: {champion_id}/{skin_id}/{chroma_id}/{chroma_id}.zip or .fantome
                     for chroma_dir in skin_dir.iterdir():
                         if chroma_dir.is_dir():
                             try:
-                                int(chroma_dir.name)  # If this succeeds, it's a chroma ID directory
+                                int(chroma_dir.name)
 
                                 chroma_zip = chroma_dir / f"{chroma_dir.name}.zip"
                                 chroma_fantome = chroma_dir / f"{chroma_dir.name}.fantome"
@@ -164,10 +121,8 @@ class RepoDownloader:
                                 if chroma_png.exists():
                                     total_previews += 1
                             except ValueError:
-                                # Not a chroma directory, skip
                                 continue
                 except ValueError:
-                    # Not a skin directory, skip
                     continue
         
         return {
@@ -185,14 +140,9 @@ def download_skins_from_repo(
     use_incremental: bool = True,
     progress_callback: Optional[ProgressCallback] = None,
 ) -> bool:
-    """Download skins from repository with optional incremental updates"""
     try:
-        # Note: tray_manager status is already set by caller (download_skins_on_startup)
         downloader = RepoDownloader(target_dir, progress_callback=progress_callback)
 
-        # The manifest sync downloads what differs, a missing library included,
-        # and logs what it downloaded and removed (counting the skins on disk
-        # before and after it, for the log, took 3.5s of every start)
         success = downloader.download_incremental_updates(force_update)
 
         if success:

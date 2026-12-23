@@ -1,17 +1,8 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-
-"""
-Resolution Utilities - Handles resolution-based positioning and sizing for UI components
-Supports 3 resolutions: 1600x900, 1280x720, 1024x576
-"""
-
 from typing import Dict, Tuple, Optional
 from utils.core.logging import get_logger
 
 log = get_logger()
 
-# Resolution configurations
 RESOLUTIONS = {
     (1600, 900): "1600x900",
     (1280, 720): "1280x720", 
@@ -23,7 +14,6 @@ BASE_RESOLUTION_KEY: str = RESOLUTIONS[BASE_RESOLUTION]
 
 
 def _get_scaling_factors(resolution: Tuple[int, int]) -> Tuple[float, float]:
-    """Calculate scaling factors relative to the 1600x900 baseline."""
     base_width, base_height = BASE_RESOLUTION
     width, height = resolution
     if base_width == 0 or base_height == 0:
@@ -32,14 +22,12 @@ def _get_scaling_factors(resolution: Tuple[int, int]) -> Tuple[float, float]:
 
 
 def _scale_position(value: int, scale: float) -> int:
-    """Scale a positional coordinate using the provided factor."""
     if value == 0:
         return 0
     return int(round(value * scale))
 
 
 def _scale_dimension(value: int, scale: float) -> int:
-    """Scale a size dimension ensuring minimum size of 1 when original > 0."""
     if value == 0:
         return 0
     scaled = int(round(value * scale))
@@ -47,7 +35,6 @@ def _scale_dimension(value: int, scale: float) -> int:
 
 
 def _scale_rect_config(config: Dict[str, int], scale_x: float, scale_y: float) -> Dict[str, int]:
-    """Scale a rectangle-style configuration dictionary."""
     return {
         "x": _scale_position(config.get("x", 0), scale_x),
         "y": _scale_position(config.get("y", 0), scale_y),
@@ -57,24 +44,20 @@ def _scale_rect_config(config: Dict[str, int], scale_x: float, scale_y: float) -
 
 
 def get_scaling_factors(resolution: Tuple[int, int]) -> Tuple[float, float]:
-    """Public helper to obtain scaling factors relative to the base resolution."""
     return _get_scaling_factors(resolution)
 
 
 def scale_position_from_base(value: int, resolution: Tuple[int, int], axis: str = "x") -> int:
-    """Scale a positional value from the base resolution along the specified axis."""
     scale_x, scale_y = _get_scaling_factors(resolution)
     scale = scale_x if axis.lower() == "x" else scale_y
     return _scale_position(value, scale)
 
 
 def scale_dimension_from_base(value: int, resolution: Tuple[int, int], axis: str = "x") -> int:
-    """Scale a dimension (width/height) from the base resolution along the specified axis."""
     scale_x, scale_y = _get_scaling_factors(resolution)
     scale = scale_x if axis.lower() == "x" else scale_y
     return _scale_dimension(value, scale)
 
-# Language-specific ABILITIES and CLOSE_ABILITIES configurations for all resolutions
 LANGUAGE_CONFIGS = {
     "fr": {
         "1600x900": {"ABILITIES": {"x": 663, "width": 277}, "CLOSE_ABILITIES": {"x": 738, "width": 127}},
@@ -178,54 +161,26 @@ LANGUAGE_CONFIGS = {
     }
 }
 
-# Click catcher positions and sizes for each resolution (Summoner's Rift)
 CLICK_CATCHER_CONFIGS = {}
 
-# Click catcher positions for Howling Abyss (ARAM) - only x values differ
 CLICK_CATCHER_CONFIGS_ARAM = {}
 
-# Click catcher positions for Arena (Map ID 22) - no REC_RUNES, EDIT_RUNES, or WARD
 CLICK_CATCHER_CONFIGS_ARENA = {}
 
-# Click catcher positions for ARAM: Mayhem (Queue ID 2400) - no REC_RUNES, no EDIT_RUNES
 CLICK_CATCHER_CONFIGS_MAYHEM = {}
 
 
 def get_resolution_key(resolution: Tuple[int, int]) -> Optional[str]:
-    """
-    Get the resolution key for a given resolution tuple
-    
-    Args:
-        resolution: (width, height) tuple
-        
-    Returns:
-        Resolution key string or None if not supported
-    """
     if resolution in RESOLUTIONS:
         return RESOLUTIONS[resolution]
     return None
 
 
 def is_supported_resolution(resolution: Tuple[int, int]) -> bool:
-    """
-    Check if a resolution is supported
-    
-    Args:
-        resolution: (width, height) tuple
-        
-    Returns:
-        True if supported, False otherwise
-    """
     return resolution in RESOLUTIONS
 
 
 def get_current_resolution() -> Optional[Tuple[int, int]]:
-    """
-    Get the current League window resolution
-    
-    Returns:
-        (width, height) tuple or None if League window not found
-    """
     try:
         from utils.system.window_utils import find_league_window_rect
         window_rect = find_league_window_rect()
@@ -244,22 +199,10 @@ def get_current_resolution() -> Optional[Tuple[int, int]]:
 
 
 def get_language_specific_coordinates(language: str, resolution: Tuple[int, int], element: str) -> Optional[Dict[str, int]]:
-    """
-    Get language-specific coordinates for ABILITIES or CLOSE_ABILITIES elements
-    
-    Args:
-        language: Language code (e.g., 'en', 'fr', 'de')
-        resolution: Resolution tuple (width, height)
-        element: Element name ('ABILITIES' or 'CLOSE_ABILITIES')
-    
-    Returns:
-        Dictionary with x, y, width, height or None if not found
-    """
     if language not in LANGUAGE_CONFIGS:
         log.debug(f"[ResolutionUtils] Language {language} not found in configs, using default")
         return None
     
-    # Get resolution string if supported
     resolution_str = RESOLUTIONS.get(resolution)
     if resolution_str and resolution_str in LANGUAGE_CONFIGS[language] and element in LANGUAGE_CONFIGS[language][resolution_str]:
         lang_config = LANGUAGE_CONFIGS[language][resolution_str][element]
@@ -270,7 +213,6 @@ def get_language_specific_coordinates(language: str, resolution: Tuple[int, int]
             log.warning(f"[ResolutionUtils] No base config found for element {element} at resolution {resolution_str}")
             return None
 
-    # Fallback: scale from base 1600x900 values
     base_language_configs = LANGUAGE_CONFIGS[language].get(BASE_RESOLUTION_KEY)
     if not base_language_configs or element not in base_language_configs:
         log.debug(f"[ResolutionUtils] No base language config for element {element} in language {language}")

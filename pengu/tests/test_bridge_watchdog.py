@@ -82,7 +82,6 @@ class BridgeWatchdogTests(unittest.TestCase):
             self.assertFalse(self.server.plugin_ready_event.is_set())
             client.send('{"type": "dalia-plugin-ready", "plugin": "DALIA-SkinMonitor", "protocol": 1}')
             self.assertTrue(self.server.plugin_ready_event.wait(2))
-        # Once startup was verified, reconnects do not cause a failure popup.
         self.assertTrue(self.server.plugin_ready_event.is_set())
 
     def test_legacy_connection_is_remembered_after_disconnect(self):

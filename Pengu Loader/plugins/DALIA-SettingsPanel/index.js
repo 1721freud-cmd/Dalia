@@ -1,13 +1,8 @@
-/**
- * @name Dalia-SettingsPanel
- * @description Settings panel for Dalia
- */
 (function initSettingsPanel() {
   const LOG_PREFIX = "[Dalia-SettingsPanel]";
   const PANEL_ID = "dalia-settings-panel";
   const FLYOUT_ID = "dalia-settings-flyout";
 
-  // Dalia's menu language (DALIA-I18n); English until it has loaded
   const t = (text, vars) =>
     window.DaliaI18n
       ? window.DaliaI18n.t(text, vars)
@@ -32,7 +27,7 @@
   let settingsPanel = null;
   let currentSettings = {
     gamePath: "",
-    gamePathValid: true, // until Dalia says it could not find the game
+    gamePathValid: true,
     version: "",
   };
   let pathValidationTimeout = null;
@@ -112,7 +107,6 @@
       margin: 0 !important;
     }
     
-    /* The League client's own look: its fonts, golds and greys */
     #${FLYOUT_ID} .settings-header {
       display: flex;
       align-items: baseline;
@@ -166,7 +160,6 @@
     #${FLYOUT_ID} .settings-row:focus-within {
       color: #f0e6d2;
     }
-    /* Long labels (other languages) wrap instead of being cut */
     #${FLYOUT_ID} .settings-row span {
       min-width: 0;
       overflow-wrap: anywhere;
@@ -258,7 +251,6 @@
       gamePathValid: payload.gamePathValid !== false,
       version: payload.version || "",
     };
-    // Update version badge if the panel is already open
     const badge = document.getElementById("dalia-version-badge");
     if (badge && payload.version) {
       badge.textContent = `v${payload.version}`;
@@ -271,7 +263,6 @@
 
   let _flyoutRepositionTimer = null;
 
-  // Appear offline: applied at once. What Dalia answers is shown
   let appearOffline = false;
   function handleAppearOffline(enabled) {
     appearOffline = Boolean(enabled);
@@ -279,8 +270,6 @@
     if (checkbox) checkbox.checked = appearOffline;
   }
 
-  // Both are done by the program: while it is closed they cannot be changed,
-  // or a ticked box would promise something nobody does
   function updateProgramOptions() {
     const closed = !bridge?.ready;
     for (const id of ["appear-offline-checkbox", "auto-accept-checkbox"]) {
@@ -291,7 +280,6 @@
     if (notice) notice.style.display = closed ? "" : "none";
   }
 
-  // Accept found matches: same
   let autoAccept = false;
   function handleAutoAccept(enabled) {
     autoAccept = Boolean(enabled);
@@ -299,7 +287,6 @@
     if (checkbox) checkbox.checked = autoAccept;
   }
 
-  // Menus on screen follow a language change
   window.addEventListener("dalia-i18n-changed", () => {
     const navItem = document.querySelector("lol-uikit-navigation-item.menu_item_Golden.Dalia");
     if (settingsPanel && document.getElementById(PANEL_ID) && navItem) {
@@ -315,7 +302,6 @@
       return;
     }
 
-    // Only update if this validation is for the current path value
     const currentPath = pathInput.value.trim();
     if (payload.gamePath === currentPath) {
       const isValid = payload.valid === true;
@@ -329,13 +315,11 @@
   }
 
   function createSettingsFlyout(navItem) {
-    // Remove existing panel if any
     const existingPanel = document.getElementById(PANEL_ID);
     if (existingPanel) {
       existingPanel.remove();
     }
 
-    // Create panel container (fixed positioning for viewport-relative coordinates)
     const panel = document.createElement("div");
     panel.id = PANEL_ID;
     panel.style.position = "fixed";
@@ -347,7 +331,6 @@
     panel.style.pointerEvents = "none";
     document.body.appendChild(panel);
 
-    // Create backdrop for click-outside-to-close
     const backdrop = document.createElement("div");
     backdrop.style.position = "fixed";
     backdrop.style.top = "0";
@@ -358,7 +341,6 @@
     backdrop.style.background = "transparent";
     backdrop.style.pointerEvents = "all";
     backdrop.addEventListener("click", (e) => {
-      // Only close if clicking directly on backdrop, not on flyout
       if (e.target === backdrop) {
         closeSettingsPanel();
       }
@@ -367,7 +349,6 @@
 
     const tabRect = navItem.getBoundingClientRect();
 
-    // Create flyout frame
     let flyoutFrame;
     try {
       flyoutFrame = document.createElement("lol-uikit-flyout-frame");
@@ -383,10 +364,8 @@
       flyoutFrame.className = "flyout";
     }
 
-    // Use absolute positioning within the fixed panel container
     flyoutFrame.style.position = "absolute";
     flyoutFrame.style.overflow = "visible";
-    // Position below the tab, centered horizontally on it
     flyoutFrame.style.top = `${tabRect.bottom + 17}px`;
     flyoutFrame.style.left = `${tabRect.left + tabRect.width / 2}px`;
     flyoutFrame.style.transform = "translateX(-50%)";
@@ -405,7 +384,6 @@
     flyoutFrame.style.setProperty("padding", "0", "important");
     flyoutFrame.style.setProperty("overflow", "visible", "important");
 
-    // Force remove any default classes that might add background
     if (flyoutFrame.classList) {
       flyoutFrame.classList.forEach((cls) => {
         if (cls.includes("background") || cls.includes("bg-")) {
@@ -414,12 +392,10 @@
       });
     }
 
-    // Prevent click from closing
     flyoutFrame.addEventListener("click", (e) => {
       e.stopPropagation();
     });
 
-    // Create flyout content
     let flyoutContent;
     try {
       flyoutContent = document.createElement("lc-flyout-content");
@@ -429,7 +405,6 @@
       flyoutContent.className = "lc-flyout-content";
     }
 
-    // Create settings form
     const form = document.createElement("div");
     form.style.width = "100%";
     form.style.display = "flex";
@@ -452,7 +427,7 @@
     list.className = "settings-list";
 
     function appendSettingsCheckbox(id, label) {
-      const row = document.createElement("label"); // the whole row can be clicked
+      const row = document.createElement("label");
       row.className = "settings-row";
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
@@ -477,7 +452,6 @@
     closedNotice.textContent = t("Dalia is closed. Open the program to use these options.");
     form.append(closedNotice, list);
 
-    // Game path: only on screen when Dalia could not find the game by itself
     const pathSection = document.createElement("div");
     pathSection.id = "game-path-section";
     pathSection.style.display = currentSettings.gamePathValid ? "none" : "";
@@ -516,9 +490,7 @@
 
     settingsPanel = panel;
 
-    // Recalculate position after adding to DOM to ensure accurate positioning
     _flyoutRepositionTimer = setTimeout(() => {
-      // If panel was closed before this runs, do nothing.
       if (!settingsPanel || !document.getElementById(PANEL_ID)) return;
       const liveFlyout = document.getElementById(FLYOUT_ID);
       if (!liveFlyout) return;
@@ -532,7 +504,6 @@
     requestSettings();
   }
 
-  // What makes the client lighter (DALIA-LightClient): applied at once
   function appendClientCheckboxes(append) {
     const client = window.__daliaLightClient;
     if (!client) return;
@@ -541,7 +512,6 @@
     light.checked = client.isEnabled();
     light.addEventListener("change", () => client.setEnabled(light.checked));
 
-    // League's own setting: what it holds is shown, and shown again if it refuses
     const closes = append("close-in-game-checkbox", t("Close the client during games"));
     const showCurrent = () => client.closesDuringGame()
       .then((current) => {
@@ -564,14 +534,12 @@
     const pathInput = document.getElementById("game-path-input");
     if (pathSection && pathInput) {
       pathSection.style.display = currentSettings.gamePathValid ? "none" : "";
-      // A path being typed is left alone
       if (document.activeElement !== pathInput) {
         pathInput.value = currentSettings.gamePath;
         document.getElementById("path-status").textContent = currentSettings.gamePath ? "❌" : "";
       }
     }
 
-    // Update version badge
     const versionBadge = document.getElementById("dalia-version-badge");
     if (versionBadge && currentSettings.version) {
       versionBadge.textContent = `v${currentSettings.version}`;
@@ -592,15 +560,12 @@
       return;
     }
 
-    // Show loading indicator while validating
     pathStatus.textContent = "⏳";
 
-    // Clear any existing timeout
     if (pathValidationTimeout) {
       clearTimeout(pathValidationTimeout);
     }
 
-    // Saved as soon as it is right (wait 500ms after user stops typing)
     pathValidationTimeout = setTimeout(() => {
       saveGamePath(path);
     }, 500);
@@ -626,11 +591,9 @@
   function closeSettingsPanel() {
     if (!settingsPanel) return;
 
-    // Disable selected nav item
     const navItem = document.querySelector(".menu_item_Golden");
     if (navItem) {
       navItem.removeAttribute("active")
-      // Closed with a click on the tab itself: the bar marks it again after this
       setTimeout(() => {
         const lit = [...document.querySelectorAll(".main-navigation-menu-item[active]")];
         if (settingsPanel || !lit.includes(navItem)) return;
@@ -639,14 +602,12 @@
       }, 300);
     }
 
-    // Restore last active item
     const lastActiveNavItem = document.querySelector(".main-nav-bar > * > lol-uikit-navigation-item[daliaLastActive]");
     if (lastActiveNavItem) {
       lastActiveNavItem.removeAttribute("daliaLastActive")
       lastActiveNavItem.setAttribute("active", true);
     }
 
-    // Cancel any pending reposition timer to avoid a "one-frame" flicker after closing.
     try {
       if (_flyoutRepositionTimer) {
         clearTimeout(_flyoutRepositionTimer);
@@ -661,7 +622,6 @@
       settingsPanel = null;
     };
 
-    // Prefer the built-in flyout animation when available.
     let flyout = null;
     try {
       flyout = document.getElementById(FLYOUT_ID);
@@ -670,19 +630,16 @@
     }
 
     if (flyout) {
-      // Disable interactions immediately while closing.
       try {
         flyout.style.pointerEvents = "none";
       } catch (e) {}
 
-      // Smooth close (avoid scale/pop + avoid one-frame re-appearance).
       try {
         const baseTransform = flyout.style.transform || "translateX(-50%)";
         flyout.style.willChange = "opacity, transform";
         flyout.style.transition =
           "opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
 
-        // Apply end-state on next frame so the transition reliably runs.
         requestAnimationFrame(() => {
           try {
             flyout.style.opacity = "0";
@@ -690,11 +647,9 @@
           } catch (e) {}
         });
 
-        // Cleanup after the transition.
         setTimeout(cleanup, 220);
         return;
       } catch (e) {
-        // If something goes wrong, fall back to immediate cleanup.
         cleanup();
         return;
       }
@@ -703,7 +658,6 @@
     cleanup();
   }
 
-  // Listen for open settings event from DALIA-UI
   window.addEventListener("dalia-open-settings", (e) => {
     const navItem =
       e.detail?.navItem ||
@@ -711,7 +665,6 @@
         "lol-uikit-navigation-item.menu_item_Golden.Dalia"
       );
     if (navItem) {
-      // Toggle: if panel is already open, close it
       if (settingsPanel && document.getElementById(PANEL_ID)) {
         closeSettingsPanel();
       } else {
@@ -725,9 +678,7 @@
     }
   });
 
-  // Inject CSS
   function injectCSS() {
-    // Remove existing CSS if it exists (to update with correct port)
     const existingStyle = document.getElementById("dalia-settings-panel-css");
     if (existingStyle) {
       existingStyle.remove();
@@ -742,27 +693,21 @@
   let _initializing = false;
   let _initialized = false;
   let _retryCount = 0;
-  const MAX_RETRIES = 100; // Maximum number of retry attempts
+  const MAX_RETRIES = 100;
 
   async function init() {
-    // Prevent multiple concurrent initializations (but allow recursive retry)
     if (_initialized) {
       return;
     }
-    // If already initializing, only proceed if this is a recursive retry call
-    // (indicated by document being ready now when it wasn't before)
     if (_initializing) {
-      // Allow recursive call to proceed only if document is now ready
       if (!document || !document.head) {
-        // Check retry limit to prevent unbounded retries
         if (_retryCount >= MAX_RETRIES) {
           log("error", `Init failed: Maximum retry count (${MAX_RETRIES}) reached. Document still not ready.`);
           _initializing = false;
-          _retryCount = 0; // Reset for next attempt
+          _retryCount = 0;
           return;
         }
         _retryCount++;
-        // Still not ready, schedule another retry
         requestAnimationFrame(() => {
           init().catch(err => {
             log("error", "Init failed:", err);
@@ -771,23 +716,17 @@
         });
         return;
       }
-      // Document is now ready, proceed with initialization
     } else {
-      // First call - set flag BEFORE document check to prevent race condition
       _initializing = true;
-      // Don't reset retry counter here - it should persist across retries
-      // Only reset on successful initialization
 
       if (!document || !document.head) {
-        // Check retry limit BEFORE incrementing to prevent unbounded retries
         if (_retryCount >= MAX_RETRIES) {
           log("error", `Init failed: Maximum retry count (${MAX_RETRIES}) reached. Document still not ready.`);
           _initializing = false;
-          _retryCount = 0; // Reset for next attempt
+          _retryCount = 0;
           return;
         }
         _retryCount++;
-        // Use synchronous wrapper to prevent multiple concurrent schedules
         requestAnimationFrame(() => {
           init().catch(err => {
             log("error", "Init failed:", err);
@@ -798,19 +737,15 @@
       }
     }
     try {
-      // Wait for the shared bridge to become available
       bridge = await waitForBridge();
 
-      // Inject CSS after bridge is loaded (so it has the correct port number)
       injectCSS();
 
-      // Subscribe to all message types
       bridge.subscribe("settings-data", handleSettingsData);
       bridge.subscribe("appear-offline", (payload) => handleAppearOffline(payload.enabled));
       bridge.subscribe("auto-accept", (payload) => handleAutoAccept(payload.enabled));
       bridge.subscribe("game-path-result", handlePathValidationResult);
 
-      // On every (re)connect, sync state
       bridge.onReady(() => {
         updateProgramOptions();
         requestSettings();
@@ -819,10 +754,10 @@
 
       log("info", "Settings panel plugin initialized");
       _initialized = true;
-      _retryCount = 0; // Reset retry counter on success
+      _retryCount = 0;
     } catch (err) {
       log("error", "Init failed:", err);
-      throw err; // Re-throw to propagate error to .catch() handlers
+      throw err;
     } finally {
       _initializing = false;
     }

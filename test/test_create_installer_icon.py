@@ -34,7 +34,6 @@ class InstallerIconTests(unittest.TestCase):
             (self.root / 'installer/Dalia_Setup_1.exe').write_bytes(b'fake installer')
             return SimpleNamespace(returncode=0)
 
-        # find_iscc (#365) takes an explicit override first: the fake compiler, not one installed on this PC
         compiler_path = self.home / 'AppData/Local/Programs/Inno Setup 6/ISCC.exe'
         with patch.object(builder, 'ROOT', self.root), \
                 patch.dict(builder.os.environ, {'INNO_SETUP_PATH': str(compiler_path)}), \

@@ -1,25 +1,3 @@
-"""Typed reading and writing of the objects of a PROP (property bin) file.
-
-propbin keeps each object as opaque bytes; editing one property needs its
-tree: fields, nested structs, lists, maps. Only the objects an edit touches are
-decoded (decode_object), and encode_object writes them back with every size
-recomputed. Fixed-size values keep their raw bytes, so a value no edit touches
-comes back bit for bit (float NaNs included).
-
-Value kinds (the type byte of the format):
-
-    0 none  1 bool  2 i8  3 u8  4 i16  5 u16  6 i32  7 u32  8 i64  9 u64
-    10 f32  11 vec2  12 vec3  13 vec4  14 mtx44  15 rgba  16 string
-    17 hash (FNV-1a 32, or since patch 26.21 also 8 bytes: an XXH3)  18 file (XXH64)
-    128 list  129 list2  130 pointer  131 embed  132 link  133 option
-    134 map  135 flag
-
-The file does not store a hash's width. As LeagueToolkit's ltk_meta does, each
-sized region (an object, a struct, a list, a map) resolves its own: a list's
-hashes from its size and count, a map's keys and values by the one combination
-that ends at its size, and the fields of an object or struct by trying 4 bytes
-then 8 in file order, backtracking until they end at the region's size.
-"""
 from __future__ import annotations
 
 import bisect
@@ -54,7 +32,6 @@ class BinTreeError(ValueError):
 
 
 def fnv1a(text: str) -> int:
-    """The 32-bit hash of a name, a class, an object path or a link (ASCII-lowercased)."""
     h = 0x811C9DC5
     for c in text.lower().encode("utf-8"):
         h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF
@@ -63,7 +40,6 @@ def fnv1a(text: str) -> int:
 
 @dataclass
 class Struct:
-    """The value of a pointer or an embed: a class and its fields, in order."""
     class_hash: int
     fields: List["Field"] = field(default_factory=list)
 
@@ -73,22 +49,15 @@ class Struct:
 
 @dataclass
 class Field:
-    name: int  # FNV-1a of the field's name
+    name: int
     value: "Value"
 
 
 @dataclass
 class Value:
-    """One property value.
-
-    data by kind: fixed-size kinds hold their raw bytes; string its bytes;
-    list, list2 and option (item kind, [values]); map (key kind, value kind,
-    [(key, value)]); pointer and embed a Struct, or None for the null one.
-    """
     kind: int
     data: object
 
-    # -- reading fixed-size values as Python ones
 
     def as_int(self) -> int:
         if self.kind in INT_FORMATS:
@@ -109,7 +78,6 @@ class Value:
 
 @dataclass
 class BinObject:
-    """A decoded object: its path hash, class and top-level fields."""
     path_hash: int
     class_hash: int
     fields: List[Field] = field(default_factory=list)
@@ -119,11 +87,8 @@ class BinObject:
 
     @property
     def as_struct(self) -> Struct:
-        """The object as a struct sharing its fields (a path walks both alike)."""
         return Struct(self.class_hash, self.fields)
 
-
-# -------------------------------------------------------------------- reading
 
 def _read_value(buf: bytes, off: int, kind: int, hash_width: int = 4) -> Tuple[Value, int]:
     size = FIXED_SIZES.get(kind)
@@ -181,7 +146,7 @@ def _read_value(buf: bytes, off: int, kind: int, hash_width: int = 4) -> Tuple[V
         combos = [(k, v) for k in (HASH_WIDTHS if key_kind == HASH else (4,))
                   for v in (HASH_WIDTHS if value_kind == HASH else (4,))]
         found = []
-        for key_width, value_width in combos:  # 4/4 first: it wins when it fits
+        for key_width, value_width in combos:
             try:
                 pos, pairs = off + 10, []
                 for _ in range(count):
@@ -201,8 +166,6 @@ def _read_value(buf: bytes, off: int, kind: int, hash_width: int = 4) -> Tuple[V
 
 
 def _read_fields(buf: bytes, pos: int, end: int, count: int) -> List[Field]:
-    """*count* fields from *pos*, ending exactly at *end*: a hash field (or an
-    option of one) is read as 4 bytes, else 8, backtracking in file order."""
     fields: List[Field] = []
     steps = [1024 + 16 * max(0, end - pos)]
 
@@ -235,7 +198,6 @@ def _read_fields(buf: bytes, pos: int, end: int, count: int) -> List[Field]:
 
 
 def _holds_hash(buf: bytes, start: int) -> bool:
-    """Whether the field at *start* is a hash, or an option holding one: it has a second width."""
     try:
         kind = buf[start + 4]
         return kind == HASH or (kind == OPTION and buf[start + 5] == HASH and buf[start + 6] == 1)
@@ -244,15 +206,12 @@ def _holds_hash(buf: bytes, start: int) -> bool:
 
 
 def decode_object(class_hash: int, blob: bytes) -> BinObject:
-    """The object stored as *blob* (path hash, field count, fields), of class *class_hash*."""
     try:
         path_hash, count = struct.unpack_from("<IH", blob, 0)
     except struct.error as e:
         raise BinTreeError(f"truncated object: {e}") from e
     return BinObject(path_hash, class_hash, _read_fields(blob, 6, len(blob), count))
 
-
-# -------------------------------------------------------------------- writing
 
 def _write_value(out: bytearray, value: Value) -> None:
     kind, data = value.kind, value.data
@@ -319,7 +278,6 @@ def _write_field(out: bytearray, f: Field) -> None:
 
 
 def encode_object(obj: BinObject) -> bytes:
-    """The bytes propbin stores for *obj* (its class is stored apart)."""
     out = bytearray(struct.pack("<IH", obj.path_hash, len(obj.fields)))
     for f in obj.fields:
         _write_field(out, f)
@@ -333,8 +291,6 @@ def encode_value(value: Value) -> bytes:
 
 
 def clone(value):
-    """A copy of a Value, Struct, Field or BinObject sharing nothing mutable
-    (bytes are shared: they cannot change)."""
     if isinstance(value, Value):
         kind, data = value.kind, value.data
         if kind in CONTAINERS or kind == OPTION:
@@ -355,20 +311,11 @@ def clone(value):
     raise TypeError(f"cannot clone {type(value).__name__}")
 
 
-# --------------------------------------------- rewriting strings without decoding
-
 class _Mismatch(Exception):
     pass
 
 
 def rewrite_paths(blob: bytes, strings: dict, files: dict, targets: Optional[List[int]] = None) -> Optional[bytes]:
-    """*blob* (an object) with each string value whose lowercased text is in
-    *strings* replaced by its value there, and each file value in *files* by
-    its value there, every size around them fixed. Hashes are read as 4 bytes:
-    None when the object does not read that way (decode_object then).
-
-    *targets* (sorted offsets in *blob* of the values to replace) lets a list,
-    map or struct holding none of them be copied as it is, unread."""
     out = bytearray()
     try:
         path_hash, count = struct.unpack_from("<IH", blob, 0)
@@ -385,7 +332,6 @@ def rewrite_paths(blob: bytes, strings: dict, files: dict, targets: Optional[Lis
 
 
 def _untouched(start: int, end: int, targets: Optional[List[int]]) -> bool:
-    """Whether no target lies in [start, end) (always False without targets)."""
     if targets is None:
         return False
     i = bisect.bisect_left(targets, start)
@@ -480,10 +426,7 @@ def _rw(buf: bytes, off: int, kind: int, out: bytearray, strings: dict, files: d
     raise _Mismatch()
 
 
-# ------------------------------------------------------ making values from Python
-
 def scalar(kind: int, python: Union[int, float, bool, bytes, str, tuple, list]) -> Value:
-    """A fixed-size or string value from a Python one (no range check beyond struct's)."""
     if kind in INT_FORMATS:
         return Value(kind, struct.pack(INT_FORMATS[kind], python))
     if kind in (BOOL, FLAG):

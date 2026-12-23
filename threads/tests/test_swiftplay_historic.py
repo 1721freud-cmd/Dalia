@@ -12,12 +12,8 @@ ANIVIA = 34
 
 
 class SwiftplayHistoricTests(unittest.TestCase):
-    """Historic mode in Swiftplay/Quickplay, as in champ select: the saved skin
-    applies while the lobby shows the default skin, the user's choice wins"""
-
     def setUp(self):
         self.saved = {ANIVIA: 34062}
-        # Never touch the developer's real historic.json
         patches = {
             'get_historic_skin_for_champion': patch.object(
                 swiftplay_module, 'get_historic_skin_for_champion', side_effect=self.saved.get
@@ -48,14 +44,12 @@ class SwiftplayHistoricTests(unittest.TestCase):
         self.handler._apply_historic_skins({ANIVIA})
         self.assertEqual(self.tracking[ANIVIA], 34005)
 
-        # Going back to the default skin is a choice too
         self.handler.mark_champion_changed(ANIVIA, 34000)
         self.tracking[ANIVIA] = 34000
         self.handler._apply_historic_skins({ANIVIA})
         self.assertEqual(self.tracking[ANIVIA], 34000)
 
     def test_default_skin_reported_by_the_client_is_not_a_choice(self):
-        # e.g. after the base skin is forced before queueing
         self.handler.mark_champion_changed(ANIVIA, 34000)
         self.tracking[ANIVIA] = 34000
         self.handler._apply_historic_skins({ANIVIA})

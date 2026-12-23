@@ -1,13 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Interface language
-The language of Dalia's menus: the
-League client's, else English. The texts live in the DALIA-I18n plugin
-(locales/<language>.json, keyed by their English text); Dalia serves the
-language's texts to the plugins at /i18n.
-"""
-
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -19,7 +9,6 @@ log = get_logger()
 
 ENGLISH = "en"
 
-# Every language the League client ships, by the name it gives itself
 LANGUAGES: Dict[str, str] = {
     "en": "English",
     "fr": "Français",
@@ -47,7 +36,6 @@ LANGUAGES: Dict[str, str] = {
 
 RIGHT_TO_LEFT = {"ar"}
 
-# Client locales whose language comes in more than one variant
 _LOCALE_LANGUAGES = {
     "es_AR": "es_MX",
     "es_MX": "es_MX",
@@ -61,7 +49,6 @@ _LOCALE_LANGUAGES = {
 
 
 def language_for_locale(locale: Optional[str]) -> str:
-    """The language Dalia uses for a client locale (fr_FR -> fr), English if none fits."""
     if not locale:
         return ENGLISH
     locale = locale.replace("-", "_")
@@ -83,7 +70,6 @@ def _read_strings(path: Path, mtime_ns: int, ctime_ns: int, size: int, inode: in
 
 
 def load_strings(language: str, directory: Optional[Path] = None) -> Dict[str, str]:
-    """English text -> translation for a language ({} for English or a missing file)."""
     if language == ENGLISH:
         return {}
     path = (directory or locales_dir()) / f"{language}.json"
@@ -100,13 +86,11 @@ def load_strings(language: str, directory: Optional[Path] = None) -> Dict[str, s
 
 
 def current_language(shared_state=None) -> str:
-    """The language Dalia's menus use right now."""
     client_locale = getattr(shared_state, "current_locale", None) if shared_state else None
     return language_for_locale(client_locale)
 
 
 def i18n_payload(shared_state=None) -> dict:
-    """What the plugins load: the language, its direction and its texts."""
     language = current_language(shared_state)
     return {
         "language": language,

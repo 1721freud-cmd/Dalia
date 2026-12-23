@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Historic Mode Handler
-Handles historic mode activation and deactivation
-"""
-
 from typing import Optional
 from state import SharedState
 from utils.core.logging import get_logger
@@ -13,7 +6,6 @@ log = get_logger()
 
 
 def historic_custom_mod_affects_skin(state: SharedState, *skin_ids: object) -> bool:
-    """Return whether the saved custom-mod history applies to any skin ID."""
     try:
         champion_id = getattr(state, "locked_champ_id", None)
         if champion_id is None:
@@ -45,8 +37,6 @@ def historic_custom_mod_affects_skin(state: SharedState, *skin_ids: object) -> b
             return False
         normalized_path = custom_path.replace(chr(92), "/").casefold()
 
-        # Reuse the monitor's storage service. Constructing a new service here
-        # would reconcile the entire mods library during a skin transition.
         storage = getattr(
             getattr(state, "ui_skin_thread", None),
             "mod_storage_service",
@@ -81,8 +71,6 @@ def historic_custom_mod_affects_skin(state: SharedState, *skin_ids: object) -> b
                 except (AttributeError, TypeError, ValueError):
                     return False
 
-        # Legacy fallback: at least recognize the storage skin encoded in the
-        # saved path when the mod is temporarily unavailable.
         path_parts = custom_path.replace(chr(92), "/").split("/")
         if len(path_parts) >= 2 and path_parts[0].casefold() == "skins":
             try:
@@ -95,23 +83,13 @@ def historic_custom_mod_affects_skin(state: SharedState, *skin_ids: object) -> b
 
 
 class HistoricModeHandler:
-    """Handles historic mode activation and deactivation"""
-    
     def __init__(self, state: SharedState):
-        """Initialize historic mode handler
-        
-        Args:
-            state: Shared application state
-        """
         self.state = state
     
     def check_and_activate(self, skin_id: int) -> None:
-        """Check and activate historic mode if conditions are met"""
         if self.state.historic_first_detection_done or self.state.locked_champ_id is None:
             return
         
-        # History may be restored while the client is already showing the
-        # manually selected target; do not require a default-skin spawn first.
         base_skin_id = self.state.locked_champ_id * 1000
         try:
             from utils.core.historic import (
@@ -145,18 +123,13 @@ class HistoricModeHandler:
         except Exception as e:
             log.debug(f"[HISTORIC] Failed to check historic entry: {e}")
 
-        # Mark first detection as done AFTER processing
         self.state.historic_first_detection_done = True
     
     def check_and_deactivate(self, skin_id: int, new_base_skin_id: Optional[int]) -> None:
-        """Check and deactivate historic mode if skin changed from default"""
         if not self.state.historic_mode_active or self.state.locked_champ_id is None:
             return
         
         base_skin_id = self.state.locked_champ_id * 1000
-        # Keep custom-mod history active when the selected skin/chroma is one
-        # of the saved mod targets. The client is allowed to remain on that
-        # real skin; history is only tracking the mod, not forcing base skin.
         if new_base_skin_id != base_skin_id and historic_custom_mod_affects_skin(
             self.state, skin_id, new_base_skin_id
         ):
@@ -169,16 +142,12 @@ class HistoricModeHandler:
             return
 
         if new_base_skin_id != base_skin_id:
-
-            # Skin changed to a different base skin - deactivate historic mode
             self.state.historic_mode_active = False
             self.state.historic_skin_id = None
             log.info(f"[HISTORIC] Historic mode DEACTIVATED - skin changed from default to {skin_id} (base: {new_base_skin_id})")
             
-            # Broadcast state to JavaScript
             try:
                 if self.state and hasattr(self.state, 'ui_skin_thread') and self.state.ui_skin_thread:
                     self.state.ui_skin_thread._broadcast_historic_state()
             except Exception as e:
                 log.debug(f"[UI] Failed to broadcast historic state on deactivation: {e}")
-

@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Threads Handlers Package
-Contains handler threads for various game events and processing
-"""
-
 from .champ_thread import ChampThread
 from .champion_lock_handler import ChampionLockHandler
 from .game_mode_detector import GameModeDetector
@@ -22,4 +15,3 @@ __all__ = [
     'PhaseHandler',
     'SwiftplayHandler',
 ]
-

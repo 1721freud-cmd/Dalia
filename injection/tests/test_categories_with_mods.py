@@ -8,8 +8,6 @@ from injection.mods.storage import ModStorageService
 
 
 class CategoriesWithModsTests(unittest.TestCase):
-    """Manage Mods only offers the categories that have a mod added"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -44,7 +42,6 @@ class CategoriesWithModsTests(unittest.TestCase):
         self.assertEqual(self.service.categories_with_mods(), [])
 
     def test_a_mod_only_ltk_manager_held_does_not_count(self):
-        """version 1.5.10 and older kept no file of it: the user adds it again"""
         ezreal = self.service.get_champion_dir(81)
         ezreal.mkdir(parents=True)
         for manifest, mod in (

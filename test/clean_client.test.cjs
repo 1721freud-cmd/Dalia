@@ -1,4 +1,3 @@
-// DALIA-CleanClient hides the home screen's news and stops only their videos
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -13,7 +12,7 @@ function start() {
     querySelector: () => ({ querySelector: () => tab }),
     addEventListener: (type, listener) => { env.listeners[type] = listener; },
   };
-  let first = null; // the page's sheet is the first one made
+  let first = null;
   class CSSStyleSheet {
     constructor() { first = first || this; }
     replaceSync(css) { this.css = css; if (this === first) env.css = css; }
@@ -76,11 +75,11 @@ test("the background is blurred everywhere but on the LoL tab", () => {
   const env = start();
   const go = (...marks) => { env.tab = new Set(marks); env.tabChanged(); };
   assert.ok(env.css.includes("/background.jpg"));
-  go(); // a lobby
+  go();
   assert.ok(env.css.includes("/background-blur.jpg"));
   go("active");
   assert.ok(env.css.includes("/background.jpg"));
-  go("daliaLastActive"); // Dalia's menu open over the home screen
+  go("daliaLastActive");
   assert.ok(env.css.includes("/background-blur.jpg"));
   assert.ok(env.css.includes("#activity-center"), "the news stay hidden");
 });

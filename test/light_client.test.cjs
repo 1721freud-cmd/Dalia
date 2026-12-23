@@ -1,6 +1,3 @@
-// DALIA-LightClient only acts while Dalia runs and its option is on, and the
-// skin plugins scan a burst of page changes once or twice, not at each change:
-//   node --test test/light_client.test.cjs
 "use strict";
 
 const test = require("node:test");

@@ -1,13 +1,3 @@
-"""Crash-safe file replacement.
-
-Writing directly with ``open(path, "w")`` truncates the target first, so a crash, a full
-disk or a locked file mid-write leaves an empty or partial file behind. These helpers write
-to a sibling temporary file and swap it in with ``os.replace``, which is atomic on NTFS:
-readers see either the old content or the new one, never a mix.
-
-Kept free of project imports so ``config`` can use it without an import cycle.
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -18,8 +8,6 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import IO
 
-# Antivirus scanners and concurrent readers briefly hold new files open on Windows,
-# which makes os.replace fail with PermissionError for a few milliseconds.
 _REPLACE_ATTEMPTS = 5
 _REPLACE_RETRY_DELAY_S = 0.05
 
@@ -43,11 +31,6 @@ def atomic_write(
     *,
     durable: bool = True,
 ) -> Generator[IO, None, None]:
-    """Open a temporary file next to *path* and move it over *path* when the block succeeds.
-
-    ``durable`` flushes to disk before the swap (~10 ms per file on Windows). Use it for small
-    state files; bulk downloads can skip it because an interrupted sync is redone anyway.
-    """
     if mode not in ("w", "wb"):
         raise ValueError(f"unsupported mode {mode!r}")
     path = Path(path)

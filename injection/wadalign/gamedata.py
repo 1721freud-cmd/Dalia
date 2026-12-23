@@ -1,29 +1,3 @@
-"""A mod's GameData: declared edits of the game's BINs (LeagueToolkit's format).
-
-A mod layer can carry, beside files, edits of BINs the game ships: "in this
-BIN, set this property of this object to this value". They come in a .fantome
-as the GameData field of a layer in META/info.json, or as the YAML file
-META/game_data/<layer>/game_data.yaml. The reference is LeagueToolkit's
-league-mod, docs/design/game-data.md and the ltk_game_data crate.
-
-What is applied here, as LTK Manager applies it with no class schema:
-
-- target modules (one BIN, by game path or chunk hash) and entries modules
-  (each named object, in every BIN that declares it);
-- property edits: dotted paths with [index] and {key} subscripts, hash-form
-  names, block descent into structs, set / + / - on lists and maps;
-- values coerced to the type the BIN holds, type pins, struct pins, and
-  references to a value in the game's own copy of an object;
-- links (+links, -links: the BIN's dependency list);
-- object edits (objects): an object cloned from one of the BIN or built of a
-  class the BIN holds, then its set applied as its entry edits; an object
-  removed after the entry edits.
-
-Binary .ptch overrides are applied before a module’s declarative edits when
-an override reader is supplied.
-A property the BIN does not have is created only when a pin, a struct pin or
-a reference says its type (LTK Manager reads it from its schema).
-"""
 from __future__ import annotations
 
 import json
@@ -81,22 +55,17 @@ _INT_RANGES = {kind: (-(1 << (8 * struct.calcsize(fmt) - 1)), (1 << (8 * struct.
 
 
 class Skip(Exception):
-    """One edit that cannot apply, and why (LTK's reason codes)."""
-
     def __init__(self, reason: str, detail: str = ""):
         super().__init__(f"{reason}{': ' + detail if detail else ''}")
         self.reason = reason
 
 
-# ------------------------------------------------------------------ declarations
-
 @dataclass
 class Module:
-    """One module of a layer: what it edits, and its batches of edits in order."""
     layer: str
     name: str
-    target: Optional[str] = None  # a game path, or a chunk hash as 16 hex digits
-    entries: Optional[Dict[str, dict]] = None  # entry name -> entry body
+    target: Optional[str] = None
+    entries: Optional[Dict[str, dict]] = None
     edits: List[dict] = field(default_factory=list)
 
     @property
@@ -104,20 +73,16 @@ class Module:
         return f"{self.layer}: {self.name}" if self.name else self.layer
 
     def target_hash(self) -> int:
-        """The target's chunk hash: XXH64 of the lowercased path, or the hash spelled."""
         if _CHUNK.match(self.target):
             return int(self.target, 16)
         return xxhash.xxh64_intdigest(self.target.lower().encode("utf-8"))
 
 
 def entry_hash(name: str) -> int:
-    """An entry's object hash: the hash spelled, or FNV-1a of its lowercased path."""
     return int(name, 16) if _HASH8.match(name) else fnv1a(name)
 
 
 def _yaml_load(text: str):
-    """YAML with LTK's local tags: !ref, a type pin (!f32), a struct tag
-    (!pointer(C), !embed), and an object class tag (!C)."""
     import yaml
 
     class Loader(yaml.SafeLoader):
@@ -150,11 +115,10 @@ def _yaml_load(text: str):
         return {"class": tag, "set": value} if value is not None else {"class": tag}
 
     Loader.add_multi_constructor("!", tagged)
-    return yaml.load(text, Loader=Loader)  # noqa: S506 - SafeLoader with LTK's tags only
+    return yaml.load(text, Loader=Loader)
 
 
 def _modules_of(layer: str, document) -> List[Module]:
-    """The modules of one layer's declarations (the info.json document or the YAML manifest)."""
     if not isinstance(document, dict) or not document:
         return []
     if document.get("version", 1) != 1:
@@ -171,15 +135,13 @@ def _modules_of(layer: str, document) -> List[Module]:
             raise ValueError(f"module {name!r} has neither a target nor entries")
         if "edits" in raw:
             edits = list(raw["edits"] or [])
-        else:  # a compact body: the module's own keys
+        else:
             edits = [{k: v for k, v in raw.items() if k not in ("target", "name", "origin")}]
         modules.append(Module(layer, name, target=str(raw["target"]), edits=edits))
     return modules
 
 
 def read_declarations(path: Path) -> List[Module]:
-    """Every layer's modules, in the order they apply: the base layer, then the
-    others by priority (then name). A .fantome's or a .modpkg's."""
     from utils.core.modpkg import ModPackage, is_modpkg
 
     if is_modpkg(path):
@@ -217,13 +179,10 @@ def read_declarations(path: Path) -> List[Module]:
         return modules
 
 
-# ------------------------------------------------------------------ paths
-
-Segment = Tuple[int, List[Tuple[str, object]]]  # field hash, subscripts ("index", int) / ("key", str)
+Segment = Tuple[int, List[Tuple[str, object]]]
 
 
 def parse_path(text: str) -> List[Segment]:
-    """Riot's property path: dot-separated names, each with [index] or {key} subscripts."""
     segments: List[Segment] = []
     i, n = 0, len(text)
     while True:
@@ -266,7 +225,6 @@ def _fields_of(value) -> List[Field]:
 
 
 def _key_value(literal, kind: int, width: int = 4) -> Value:
-    """A map key from its spelling in a {key} subscript or a mapping key."""
     text = str(literal)
     if kind in INT_FORMATS:
         try:
@@ -284,7 +242,6 @@ def _key_value(literal, kind: int, width: int = 4) -> Value:
 
 
 def _subscript(container: Value, sub: Tuple[str, object]):
-    """(the value at the subscript, a setter of it)."""
     what, arg = sub
     if what == "index":
         if container.kind not in CONTAINERS and container.kind != OPTION:
@@ -310,8 +267,6 @@ def _subscript(container: Value, sub: Tuple[str, object]):
     return pairs[i][1], put
 
 
-# The key index of the maps looked up (a reference into a map of thousands of
-# items reads it once): by the pairs list, checked against its length and keys
 _MAP_INDEXES: Dict[int, Tuple[list, int, Dict[tuple, int]]] = {}
 
 
@@ -329,7 +284,6 @@ def _map_index(pairs: list) -> Dict[tuple, int]:
 
 
 def resolve(root, segments: List[Segment]) -> Value:
-    """The value at *segments* in an object or struct."""
     value = root
     for name, subs in segments:
         f = next((f for f in _fields_of(value) if f.name == name), None)
@@ -342,8 +296,6 @@ def resolve(root, segments: List[Segment]) -> Value:
 
 
 def _locate(root, segments: List[Segment]):
-    """(the value at *segments* or None when only its last field is missing,
-    a setter of it)."""
     owner = root
     for n, (name, subs) in enumerate(segments):
         fields = _fields_of(owner)
@@ -363,16 +315,14 @@ def _locate(root, segments: List[Segment]):
     return owner, put
 
 
-# ------------------------------------------------------------------ values
-
 @dataclass
 class Shape:
     kind: int
-    item: Optional[int] = None  # list, list2, option: the items; map: the values
-    key: Optional[int] = None  # map: the keys
-    width: int = 4  # hash: 4 or 8 bytes (map: of the values; key_width: of the keys)
+    item: Optional[int] = None
+    key: Optional[int] = None
+    width: int = 4
     key_width: int = 4
-    template: Optional[Value] = None  # the value the BIN holds there, if any
+    template: Optional[Value] = None
 
     @classmethod
     def of(cls, value: Value) -> "Shape":
@@ -389,7 +339,6 @@ class Shape:
         return cls(kind, width=len(data) if kind == HASH else 4, template=value)
 
     def item_shape(self) -> "Shape":
-        """The shape of one item (a list's, an option's, a map's value)."""
         template = None
         if self.template is not None:
             if self.kind == MAP:
@@ -451,8 +400,6 @@ def _from_string(text: str, kind: int, width: int = 4) -> Value:
 
 
 class Coercer:
-    """Reads literal values as the shape of their property (LTK's coercion table)."""
-
     def __init__(self, read_ref: Callable[[str], Value]):
         self.read_ref = read_ref
 
@@ -536,7 +483,6 @@ class Coercer:
             if kind == MAP:
                 return Value(kind, (shape.key, shape.item, self._pairs(lit, shape)))
             if kind in STRUCTS:
-                # A mapping into a struct the BIN holds: its fields, set one by one
                 if shape.template is None or shape.template.data is None:
                     raise Skip("Untypable", "a struct the BIN does not hold")
                 v = clone(shape.template)
@@ -587,7 +533,6 @@ class Coercer:
         return Value(kind, s)
 
     def _shape_for(self, current: Optional[Value], lit) -> Shape:
-        """The shape of a property: the value the BIN holds, else what a pin or a reference says."""
         if current is not None:
             return Shape.of(current)
         ref = _ref_of(lit)
@@ -603,8 +548,6 @@ class Coercer:
             return Shape(kind)
         raise Skip("Untypable", "the BIN does not hold this property")
 
-
-# ------------------------------------------------------------------ applying
 
 @dataclass
 class PtchRecord:
@@ -758,7 +701,7 @@ def make_override_reader(path: Path) -> Callable[[str, str], Optional[bytes]]:
 class Report:
     properties: int = 0
     links: int = 0
-    objects: int = 0  # created and removed
+    objects: int = 0
     skipped: List[str] = field(default_factory=list)
     records: int = 0
 
@@ -773,14 +716,12 @@ def _sign(key: str) -> Tuple[str, str]:
 
 
 class Editor:
-    """Applies the edits of one BIN, reading references from the game's copies."""
-
     def __init__(self, data: bytes, read_entry: Callable[[int], Optional[BinObject]], report: Report,
                  read_override: Optional[Callable[[str, str], Optional[bytes]]] = None):
         self.pb = PropBin.parse(data)
         self.index = {self.pb.object_path(i): i for i in range(self.pb.object_count)}
         self.decoded: Dict[int, BinObject] = {}
-        self.dropped: set = set()  # the positions of the objects removed
+        self.dropped: set = set()
         self.read_override = read_override
         self.read_entry = read_entry
         self.report = report
@@ -813,8 +754,6 @@ class Editor:
     def apply(self, body: dict, where: str, layer: str = "") -> None:
         if "overrides" in body:
             self._overrides(body["overrides"], where, layer)
-        # The objects it creates first (each with its set), then the entry
-        # edits, then the objects it removes
         removals = self._create(body["objects"], where) if "objects" in body else []
         for key, value in body.items():
             if key in ("links", "+links"):
@@ -889,14 +828,8 @@ class Editor:
             except (Skip, BinTreeError) as e:
                 self.report.skip(f"{source}[{i}]", f"OverrideRecordSkipped: {e}")
 
-    # -- object edits
 
     def _create(self, objects, where: str) -> List[str]:
-        """Creates the objects of an objects mapping, in its order: a clone of
-        an object the BIN held when the phase began, or an object of a class
-        (one the BIN holds: there is no schema to know the others), then runs
-        each one's set as the entry edits of its name. The names to remove
-        after the entry edits."""
         if not isinstance(objects, dict):
             self.report.skip(f"{where} objects", "ObjectBodyShape")
             return []
@@ -984,7 +917,6 @@ class Editor:
                 if k in body:
                     self._links(body[k], add=k != "-links", where=where)
             body = {k: v for k, v in body.items() if k not in ("links", "+links", "-links")}
-        # Leaf edits by path, in first-occurrence order: the set, then removals, then additions
         leaves: Dict[str, List[Tuple[str, List[Segment], object]]] = {}
         order: List[str] = []
         for display, sign, segs, value in self._lower(obj, [], "", body, where, name):
@@ -1080,9 +1012,9 @@ class Editor:
             if isinstance(lit, list):
                 items = self.coercer._items(lit, shape)
             elif _ref_of(lit) is not None:
-                ref = self.coercer.value(lit, shape)  # a whole container
+                ref = self.coercer.value(lit, shape)
                 items = ref.data[1]
-            else:  # one item (a struct pin on a list of structs)
+            else:
                 items = [self.coercer.value(lit, shape.item_shape())]
             out.data = (out.data[0], out.data[1] + items)
             return out
@@ -1118,10 +1050,6 @@ class Editor:
 
 
 def _rewrite_own_path(obj: BinObject, source: str, source_hash: int, name: str, h: int) -> None:
-    """A clone's top-level values that name its source name the clone
-    instead: a 4-byte hash of the source's object hash, and, where both names
-    are spelled as paths, an 8-byte hash of the XXH3 of the source's path and
-    a string of the source's path (any case)."""
     as_paths = not _HASH8.match(source) and not _HASH8.match(name)
     source_xxh3 = xxhash.xxh3_64_intdigest(source.lower().encode("utf-8"))
     for f in obj.fields:
@@ -1138,12 +1066,6 @@ def _rewrite_own_path(obj: BinObject, source: str, source_hash: int, name: str, 
 def apply_edits(data: bytes, bodies: Iterable[Tuple],
                 read_entry: Callable[[int], Optional[BinObject]],
                 read_override: Optional[Callable[[str, str], Optional[bytes]]] = None) -> Tuple[bytes, Report]:
-    """*data* (a BIN) with each body applied in order, and what applied.
-
-    *bodies* are (where, edit body) pairs or (where, edit body, layer) triples for the
-    report. *read_entry* gives the game's own copy of an object by its hash,
-    for references (None when the game has no such object).
-    """
     report = Report()
     editor = Editor(data, read_entry, report, read_override)
     for batch in bodies:

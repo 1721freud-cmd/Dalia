@@ -34,8 +34,6 @@ class PhaseReconnectTests(unittest.TestCase):
         phase_handler.handle_phase_change.assert_not_called()
 
     def test_one_missed_poll_keeps_the_countdowns_finalization(self):
-        """A single failed phase poll must not clear FINALIZATION: the loadout
-        ticker stops as soon as the phase leaves champ select."""
         state = SimpleNamespace(stop=False, phase='FINALIZATION', is_swiftplay_mode=False,
                                 swiftplay_extracted_mods=[], champ_select_reset_done=True)
         lcu = SimpleNamespace(ok=True, phase=None, refresh_if_needed=lambda: None)
@@ -63,8 +61,6 @@ class PhaseReconnectTests(unittest.TestCase):
         self.assertTrue(state.champ_select_reset_done)
 
     def test_the_countdowns_finalization_is_kept(self):
-        """The countdown sets FINALIZATION while the client still reads ChampSelect:
-        a poll of the same phase must not put ChampSelect back."""
         state = SimpleNamespace(stop=False, phase='FINALIZATION', is_swiftplay_mode=False,
                                 swiftplay_extracted_mods=[])
         lcu = SimpleNamespace(ok=True, phase='ChampSelect', refresh_if_needed=lambda: None)

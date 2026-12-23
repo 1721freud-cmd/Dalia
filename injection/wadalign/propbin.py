@@ -1,24 +1,3 @@
-"""Minimal reader/writer for League of Legends PROP (property bin) v3 files.
-
-The real-skin path needs more than raw trailing bytes: the decompressed size in
-the WAD table of contents must be exact, and the .bin must stay parseable.  This
-module keeps the object blobs byte-for-byte, except for the edits that matter:
-
-* dependency list (append the source skin bin path),
-* root object path hashes (remap ``SkinN`` to the target slot),
-* two top-level root strings (entry name and description),
-* synthetic pad objects, each holding one long ASCII string.
-
-The synthetic objects and their constants match the reference layout
-(``data/chunks/1112190965948679243.sample.zst``): class hash
-``0x45cd899f``, one string property ``0xecf1c6bc``, path hashes
-``0x7f9a0001..`` and 65,500-byte strings of ``0x61`` (under the u16 limit of
-65,535).  Rebuilding from the installed ``skin1.bin`` and ``skin0.bin`` with
-these rules reproduces the reference payload byte-for-byte.
-
-Only PROP version 3 is supported.  Version 1/2 differ in the header and are not
-needed by any current League asset used here.
-"""
 from __future__ import annotations
 
 import re
@@ -39,8 +18,6 @@ DUMMY_BYTE = b"a"
 DUMMY_STRING_MAX = 65_500
 STRING_MAX = 65_535
 
-# Fixed-size scalar/vector property values.  Strings (16) and containers are
-# handled separately.  Types 12..15 are vectors/matrices in the format.
 SIMPLE_SIZES = {
     0: 0,
     1: 1,
@@ -64,7 +41,7 @@ SIMPLE_SIZES = {
 
 
 class PropError(ValueError):
-    """Raised when a property bin cannot be parsed or rebuilt safely."""
+    pass
 
 
 @dataclass
@@ -80,10 +57,9 @@ class PropBin:
     version: int
     dependencies: list[bytes]
     classes: list[int]
-    objects: list[bytes]  # path hash + u16 prop count + raw property bytes
+    objects: list[bytes]
     meta: dict = field(default_factory=dict)
 
-    # ---------------------------------------------------------------- parsing
 
     @classmethod
     def parse(cls, data: bytes) -> "PropBin":
@@ -131,7 +107,6 @@ class PropBin:
             raise PropError(f"{len(data) - pos:,} trailing bytes after last object")
         return cls(version, dependencies, classes, objects)
 
-    # --------------------------------------------------------------- writing
 
     def to_bytes(self) -> bytes:
         if len(self.classes) != len(self.objects):
@@ -163,7 +138,6 @@ class PropBin:
             return preferred
         return 0
 
-    # ------------------------------------------------------------- properties
 
     @staticmethod
     def _value_end(blob: bytes, off: int, type_id: int) -> int:
@@ -222,12 +196,6 @@ class PropBin:
         return out
 
     def find_property(self, obj_index: int, name_hash: int) -> PropHeader:
-        """Find the first top-level property with ``name_hash``.
-
-        We intentionally stop at the first match.  Root entry name/description
-        are early properties; there is no need to walk opaque later types in
-        order to edit them.
-        """
         blob = self.objects[obj_index]
         prop_count = struct.unpack_from("<H", blob, 4)[0]
         pos = 6
@@ -274,15 +242,8 @@ class PropBin:
             + blob[prop.end:]
         )
 
-    # ------------------------------------------------------------- structural
 
     def replace_path_hash(self, old: int, new: int) -> int:
-        """Replace a 32-bit path hash everywhere inside every object blob.
-
-        This mirrors the vendor remap: the root object's path and the
-        ObjectLink references to it both change.  Returns the number of blobs
-        that changed.  Dependencies and class hashes are not touched.
-        """
         old_bytes = struct.pack("<I", old)
         new_bytes = struct.pack("<I", new)
         changed = 0
@@ -317,7 +278,6 @@ class PropBin:
         self.classes.append(DUMMY_CLASS_HASH)
 
     def strip_to_skin_core(self, dep: str | bytes, root_hash: int, resolver_hash: int) -> bool:
-        """Keep only root/resolver objects and a single dependency on the original skin bin."""
         keep = [
             i for i, cls in enumerate(self.classes)
             if cls in (0x9B67E9F6, 0xEF3A0F33)
@@ -335,7 +295,6 @@ class PropBin:
         for i in range(count):
             self.append_dummy(string_len, path_index=i)
 
-    # ---------------------------------------------------------------- helpers
 
     @property
     def object_count(self) -> int:
@@ -352,7 +311,6 @@ class PropBin:
 
 
 def fnv1a_32(text: str) -> int:
-    """Riot's FNV-1a 32-bit path hash (lowercase)."""
     h = 0x811C9DC5
     for byte in text.lower().encode():
         h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
@@ -369,7 +327,6 @@ def skin_dependency(champion: str, skin: int) -> str:
 
 
 def dummy_entry_cost(string_len: int = DUMMY_STRING_MAX) -> int:
-    """Bytes added per dummy object, including its class hash."""
     return 4 + 4 + 4 + 2 + 5 + 2 + string_len
 
 
@@ -384,20 +341,6 @@ def build_skin_payload(
     dummy_string_len: int = DUMMY_STRING_MAX,
     copy_target_name: bool = True,
 ) -> tuple[bytes, dict]:
-    """Rebuild a source skin bin as a target-slot payload of exactly target_size.
-
-    This is the standard structural construction:
-
-    * remap ``Characters/<champion>/Skins/Skin<from>[/Resources]`` to the target
-      slot, including internal ObjectLink references,
-    * append the source bin as a dependency,
-    * use the target slot's root entry name,
-    * expand the root description with ASCII spaces,
-    * append dummy PROP objects until the target ``usz`` is exact.
-
-    Returns ``(payload, metadata)``.  The metadata is JSON-safe and intended for
-    the proof-of-work manifest.
-    """
     if not 0 <= from_skin <= 999 or not 0 <= to_skin <= 999:
         raise PropError("skin indices must be between 0 and 999")
     src = PropBin.parse(source_bin)
@@ -446,8 +389,6 @@ def build_skin_payload(
     def current_size() -> int:
         return len(src.to_bytes())
 
-    # Choose the largest reasonable number of full dummy objects, leaving the
-    # remainder in the description string (the vendor's 25,701 spaces).
     extra = target_size - current_size()
     stripped = False
     if extra < 0:
@@ -477,7 +418,6 @@ def build_skin_payload(
         dummy_count = (extra - desc_room + dummy_cost - 1) // dummy_cost
         desc_pad = extra - dummy_count * dummy_cost
         if desc_pad < 0:
-            # Should not happen, but prefer an extra dummy over a negative pad.
             dummy_count += 1
             desc_pad = extra - dummy_count * dummy_cost
         if desc_pad < 0 or desc_pad > desc_room:
@@ -536,7 +476,6 @@ FINISHER_FOLDER_RE = re.compile(rb"NexusFinishers/([A-Za-z0-9_]{1,64})/", re.I)
 
 
 def discover_finishers(catalog_bin: bytes) -> list[str]:
-    """Return the finisher folder names defined in Global's Loadouts/NexusFinishers BIN."""
     pb = PropBin.parse(catalog_bin)
     folders: list[str] = []
     seen: set[str] = set()
@@ -558,7 +497,6 @@ def build_finisher_payload(
     folder: str,
     target_size: int,
 ) -> tuple[bytes, dict]:
-    """Patch a map BIN in-place to activate Nexus Finisher `folder` at exact `target_size`."""
     pb = PropBin.parse(map_bin)
     ceremonies = [i for i, cls in enumerate(pb.classes) if cls == CEREMONY_CLASS]
     if len(ceremonies) != 1:
@@ -655,12 +593,6 @@ def build_finisher_ui_payload(
     folder: str,
     target_size: int,
 ) -> tuple[bytes, dict]:
-    """Update UIBase in UI.wad.client in-place to link the finisher's HUD loadable.
-
-    Keeps EndOfGameMainScene and system overlay scenes untouched,
-    drops only the unused IGNB scene objects, and pads ConnectionError_DetectedText's
-    name string with spaces to match exact target_size without adding foreign classes.
-    """
     pb = PropBin.parse(uibase_bin)
     dep = f"ClientStates/Gameplay/UX/LoL/NexusFinisher/{folder}/{folder}Loadable"
     dep_added = pb.add_dependency(dep)
@@ -712,7 +644,7 @@ def build_finisher_ui_payload(
     return payload, meta
 
 
-EMOTE_ID_HASH = 0xB0341F56  # summonerEmoteId
+EMOTE_ID_HASH = 0xB0341F56
 EMOTE_DESC_HASH = 0x346F3B69
 ICON_ID_HASH = fnv1a_32("iconId")
 ICON_TEX_HASH = fnv1a_32("gameTexture")
@@ -746,7 +678,6 @@ def _set_u32(pb: PropBin, obj_idx: int, name_hash: int, value: int) -> None:
 
 
 def _get_embed_item_id(pb: PropBin, obj_idx: int) -> int | None:
-    """Read catalogEntry.itemID (u32) from an embed property."""
     try:
         prop = pb.find_property(obj_idx, CATALOG_ENTRY_HASH)
     except PropError:
@@ -755,7 +686,6 @@ def _get_embed_item_id(pb: PropBin, obj_idx: int) -> int | None:
         return None
     blob = pb.objects[obj_idx]
     pos = prop.value_off
-    # embed: u32 class_hash, u32 size, u16 field_count, fields...
     if pos + 10 > prop.end:
         return None
     fcnt = struct.unpack_from("<H", blob, pos + 8)[0]
@@ -781,12 +711,6 @@ def _rebalance_string_field(
     *,
     min_clear_bytes: int = 0,
 ) -> tuple[int, int]:
-    """Clear `field_hash` strings on unrelated objects, then pad one with spaces to hit target_size.
-
-    Clearing `min_clear_bytes` extra bytes (then replacing them with spaces) creates
-    zstd RLE headroom without dropping any objects or adding foreign classes.
-    Returns (cleared_bytes, pad_spaces).
-    """
     cleared = 0
     pad_idx: int | None = None
     for i in range(pb.object_count):
@@ -815,7 +739,6 @@ def _rebalance_string_field(
     if need > 0:
         cur = pb.get_string(pad_idx, field_hash)
         if len(cur) + need > STRING_MAX:
-            # Spread spaces across multiple unrelated objects if > 65,535
             rem = need
             for i in range(pb.object_count):
                 if rem == 0:
@@ -847,7 +770,6 @@ def build_emote_payload(
     *,
     headroom_bytes: int = 12288,
 ) -> tuple[bytes, dict]:
-    """Swap emote `target_id` to display `source_id` in Global's loadouts/summoneremotes."""
     if target_id == source_id:
         raise PropError(f"target and source emote IDs are identical ({target_id})")
     pb = PropBin.parse(emotes_bin)
@@ -890,7 +812,6 @@ def build_icon_payload(
     *,
     headroom_bytes: int = 3072,
 ) -> tuple[bytes, dict]:
-    """Swap summoner icon `target_id` to display `source_id` in Global's lcu/collectibles/summonericons."""
     if target_id == source_id:
         raise PropError(f"target and source icon IDs are identical ({target_id})")
     pb = PropBin.parse(icons_bin)
@@ -944,7 +865,6 @@ def build_title_payload(
     *,
     headroom_bytes: int = 16384,
 ) -> tuple[str, bytes, dict]:
-    """Swap title `target_id` to display `source_id`'s LocalizedName across playertitles/challenges."""
     if target_id == source_id:
         raise PropError(f"target and source title IDs are identical ({target_id})")
     parsed = {path: PropBin.parse(data) for path, data in titles_bins.items()}
@@ -972,7 +892,6 @@ def build_title_payload(
     target_size = len(titles_bins[tgt_path])
     pb.set_string(tgt_idx, LOCALIZED_NAME_HASH, src_name)
 
-    # Pick a non-LocalizedName string field on unrelated entries to rebalance
     trim_field = TITLE_ACQ_HASH
     cleared, padded = 0, 0
     try:
@@ -983,8 +902,6 @@ def build_title_payload(
         cleared = 0
 
     if cleared < 2048:
-        # e.g. lcu/challenges has very few TITLE_ACQ_HASH strings; drop a handful of
-        # non-title objects (keeping every title object intact) and pad with spaces.
         pb = PropBin.parse(titles_bins[tgt_path])
         pb.set_string(tgt_idx, LOCALIZED_NAME_HASH, src_name)
         title_cls = pb.classes[tgt_idx]
@@ -1041,7 +958,6 @@ def build_companion_payload(
     target_skin: int,
     target_size: int,
 ) -> tuple[bytes, dict]:
-    """Rebuild a companion (Little Legend) skin BIN into a carrier companion slot."""
     src = PropBin.parse(source_bin)
     tgt = PropBin.parse(target_bin)
     old0, old1 = skin_root_hashes(source_char, source_skin)
@@ -1053,7 +969,6 @@ def build_companion_payload(
     dep = f"DATA/Characters/{source_char}/Skins/Skin{source_skin}.bin"
     src.strip_to_skin_core(dep, new0, new1)
     if source_char.lower() != target_char.lower():
-        # Preserve carrier links before wanted skin's link (unit spawned is carrier's)
         carrier_deps = [d for d in tgt.dependencies if d.lower() != dep.encode().lower()]
         src.dependencies = carrier_deps + [dep.encode()]
 

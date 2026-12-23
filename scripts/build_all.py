@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Complete build script for Dalia
-Builds executable with PyInstaller and creates Windows installer in one step
-"""
-
 import sys
 import subprocess
 import time
@@ -24,26 +17,22 @@ if sys.version_info < MIN_PYTHON:
 
 
 def print_header(title):
-    """Print a formatted header"""
     print("\n" + "=" * 70)
     print(f"  {title}")
     print("=" * 70 + "\n")
 
 
 def print_step(step_num, total_steps, description):
-    """Print a step description"""
     print(f"\n[Step {step_num}/{total_steps}] {description}")
     print("-" * 70)
 
 
 def run_build_exe():
-    """Run the build_pyinstaller.py script"""
     print_step(1, 3, "Building Executable with PyInstaller")
     
-    # Run build_pyinstaller.py as a subprocess
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "build_pyinstaller.py")],
-        capture_output=False,  # Show output in real-time
+        capture_output=False,
         text=True,
         cwd=ROOT,
     )
@@ -52,7 +41,6 @@ def run_build_exe():
         print("\n[ERROR] Executable build failed!")
         return False
     
-    # Verify the executable was created
     exe_path = ROOT / "dist/Dalia/Dalia.exe"
     if not exe_path.exists():
         print("\n[ERROR] Executable not found at expected location!")
@@ -63,13 +51,11 @@ def run_build_exe():
 
 
 def run_create_installer():
-    """Run the create_installer.py script"""
     print_step(2, 3, "Creating Windows Installer with Inno Setup")
     
-    # Run create_installer.py as a subprocess
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "create_installer.py")],
-        capture_output=False,  # Show output in real-time
+        capture_output=False,
         text=True,
         cwd=ROOT,
     )
@@ -78,7 +64,6 @@ def run_create_installer():
         print("\n[ERROR] Installer creation failed!")
         return False
     
-    # Verify the installer was created
     installer_dir = ROOT / "installer"
     installer_files = list(installer_dir.glob("Dalia_Setup*.exe"))
     if not installer_files:
@@ -90,7 +75,6 @@ def run_create_installer():
 
 
 def check_dependencies():
-    """Check if required dependencies are installed"""
     print_step(0, 3, "Verifying Dependencies")
     
     try:
@@ -106,13 +90,10 @@ def check_dependencies():
 
 
 def build_all():
-    """Complete build process: executable + installer"""
-    
     print_header("Dalia - Complete Build Process")
     
     start_time = time.time()
     
-    # Step 0: Check dependencies are installed
     if not check_dependencies():
         print_header("[FAILED] BUILD FAILED AT STEP 0/3")
         print("Required dependencies are missing.")
@@ -122,7 +103,6 @@ def build_all():
         print("2. Run the build again")
         return False
 
-    # Step 1: Build executable
     if not run_build_exe():
         print_header("[FAILED] BUILD FAILED AT STEP 1/3")
         print("The executable build failed. Please check the errors above.")
@@ -134,7 +114,6 @@ def build_all():
         print("   pip install pyinstaller")
         return False
 
-    # Step 2: Create installer
     if not run_create_installer():
         print_header("[WARNING] BUILD PARTIALLY COMPLETED (2/3)")
         print("Executable was built successfully, but installer creation failed.")
@@ -146,14 +125,12 @@ def build_all():
         print("2. Run: python scripts/create_installer.py")
         return False
     
-    # Success!
     elapsed_time = time.time() - start_time
     minutes = int(elapsed_time // 60)
     seconds = int(elapsed_time % 60)
     
     print_header("[SUCCESS] BUILD COMPLETED SUCCESSFULLY!")
     
-    # Get file information
     exe_path = ROOT / "dist/Dalia/Dalia.exe"
     installer_files = list((ROOT / "installer").glob("Dalia_Setup*.exe"))
     installer_path = installer_files[0] if installer_files else None
@@ -188,32 +165,24 @@ def build_all():
 
 
 def main():
-    """Main entry point"""
-    
-    # Check if we're in the right directory
     if not (ROOT / "main.py").exists():
         print("ERROR: main.py not found!")
         print("Please run this script from the Dalia root directory.")
         sys.exit(1)
     
-    # Check if build_pyinstaller.py exists
     if not (ROOT / "scripts" / "build_pyinstaller.py").exists():
         print("ERROR: build_pyinstaller.py not found!")
         sys.exit(1)
     
-    # Check if create_installer.py exists
     if not (ROOT / "scripts" / "create_installer.py").exists():
         print("ERROR: create_installer.py not found!")
         sys.exit(1)
     
-    # Run the complete build
     success = build_all()
     
     if not success:
         sys.exit(1)
     
 
-
 if __name__ == "__main__":
     main()
-

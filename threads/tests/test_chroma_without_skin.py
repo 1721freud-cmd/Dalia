@@ -17,10 +17,6 @@ CHROMA_ID_MAP = {
 
 
 class ChromaWithoutSkinTests(unittest.TestCase):
-    """A chroma bought without its skin (Mythic Shop) is in the inventory, so
-    Dalia forced it through the client, which refused it, and nothing was
-    injected (#73)"""
-
     def setUp(self):
         self.state = SharedState()
         self.state.locked_champ_id = CASSIOPEIA
@@ -30,7 +26,6 @@ class ChromaWithoutSkinTests(unittest.TestCase):
         self.trigger = InjectionTrigger(MagicMock(), self.state, MagicMock(), scraper)
         self.trigger._force_owned_skin = MagicMock()
         self.trigger._inject_unowned_skin = MagicMock()
-        # Keep this machine's saved skins and mods out of the injection path
         for target, kwargs in (
             ("utils.core.historic.get_historic_skin_for_champion", {"return_value": None}),
             ("utils.core.mod_historic.load_mod_historic", {"return_value": {}}),

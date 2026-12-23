@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Message Handler
-Routes and handles different WebSocket message types
-"""
-
 import asyncio
 import json
 import logging
@@ -21,14 +14,11 @@ from ui.handlers.randomization_handler import cancel_random_mode_for_selection
 log = logging.getLogger(__name__)
 
 def _is_unc_path(path_value: str) -> bool:
-    """Return True for UNC/device paths that can trigger network auth/probing."""
     stripped = path_value.strip()
     return stripped.startswith(("\\\\", "//"))
 
 
 class MessageHandler:
-    """Handles routing and processing of WebSocket messages"""
-    
     def __init__(
         self,
         shared_state,
@@ -41,19 +31,6 @@ class MessageHandler:
         injection_manager=None,
         port: int = 50000,
     ):
-        """Initialize message handler
-        
-        Args:
-            shared_state: Shared application state
-            websocket_server: WebSocket server instance
-            broadcaster: Broadcaster instance
-            skin_processor: Skin processor instance
-            flow_controller: Flow controller instance
-            skin_scraper: LCU skin scraper instance
-            mod_storage: Mod storage service instance
-            injection_manager: Injection manager instance
-            port: Server port
-        """
         self.shared_state = shared_state
         self.websocket_server = websocket_server
         self.broadcaster = broadcaster
@@ -65,7 +42,6 @@ class MessageHandler:
         self.injection_manager = injection_manager
 
     def _is_valid_local_league_path(self, game_path: str) -> bool:
-        """Validate a League install path without touching UNC/network paths."""
         if not isinstance(game_path, str):
             return False
 
@@ -88,11 +64,6 @@ class MessageHandler:
         return False
     
     def handle_message(self, message: str) -> None:
-        """Handle incoming WebSocket message
-        
-        Args:
-            message: JSON message string
-        """
         try:
             payload = json.loads(message)
         except json.JSONDecodeError as exc:
@@ -104,19 +75,15 @@ class MessageHandler:
             return
 
         payload_type = payload.get("type")
-        # An error escaping here would end the bridge connection and drop
-        # every message after it. A handler that keeps failing (on every
-        # hover, say) is reported once per message type and error.
         try:
             self._route(payload_type, payload)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             key = (payload_type, repr(e))
             if key != getattr(self, "_last_route_error", None):
                 self._last_route_error = key
                 log.exception("[SkinMonitor] Failed to handle %s: %s", payload_type, e)
 
     def _route(self, payload_type: Optional[str], payload: dict) -> None:
-        # Route to appropriate handler
         if payload_type in {"chroma-log", "plugin-log"}:
             self._handle_chroma_log(payload)
         elif payload_type == "request-local-preview":
@@ -140,11 +107,9 @@ class MessageHandler:
         elif payload_type == "dismiss-historic":
             self._handle_dismiss_historic(payload)
         elif payload.get("skin"):
-            # Handle skin detection message
             self._handle_skin_detection(payload)
     
     def _handle_chroma_log(self, payload: dict) -> None:
-        """Forward structured plugin logs at their requested severity."""
         source = str(payload.get("source") or "UnknownPlugin")[:64]
         event = payload.get("event") or payload.get("message") or "unknown"
         level = str(payload.get("level") or "info").lower()
@@ -162,7 +127,6 @@ class MessageHandler:
             logger("[PLUGIN:%s] %s | %s", source, event, details)
     
     def _handle_request_local_preview(self, payload: dict) -> None:
-        """Handle request for local preview image"""
         champion_id = payload.get("championId")
         skin_id = payload.get("skinId")
         chroma_id = payload.get("chromaId")
@@ -199,7 +163,6 @@ class MessageHandler:
                 log.debug(f"[SkinMonitor] Failed to get local preview: {e}")
     
     def _handle_request_local_asset(self, payload: dict) -> None:
-        """Handle request for local asset"""
         asset_path = payload.get("assetPath")
         chroma_id = payload.get("chromaId")
         
@@ -226,7 +189,6 @@ class MessageHandler:
                 log.debug(f"[SkinMonitor] Failed to get local asset: {e}")
     
     def _handle_chroma_selection(self, payload: dict) -> None:
-        """Handle chroma selection from JavaScript"""
         chroma_id = payload.get("chromaId") or payload.get("skinId")
         chroma_name = payload.get("chromaName") or "Unknown"
         
@@ -247,7 +209,6 @@ class MessageHandler:
                 else:
                     self.broadcaster.broadcast_chroma_state()
             else:
-                # Fallback
                 self.shared_state.selected_chroma_id = chroma_id if chroma_id != 0 else None
                 self.shared_state.last_hovered_skin_id = chroma_id
                 log.info(f"[SkinMonitor] Chroma selected (fallback): {chroma_name} (ID: {chroma_id})")
@@ -267,7 +228,6 @@ class MessageHandler:
                     self.broadcaster.broadcast_chroma_state()
     
     def _handle_find_match_hover(self, payload: dict) -> None:
-        """Handle Find-Match button hover — force base skins immediately."""
         t0 = time.perf_counter()
         js_ts = payload.get("timestamp", 0)
         now_ms = int(time.time() * 1000)
@@ -286,7 +246,6 @@ class MessageHandler:
             log.debug("[SkinMonitor] No force_base_skins_callback registered")
 
     def _handle_dice_button_click(self, payload: dict) -> None:
-        """Handle dice button click"""
         button_state = payload.get("state", "disabled")
         log.info(f"[SkinMonitor] Dice button clicked from JavaScript: state={button_state}")
         
@@ -304,12 +263,10 @@ class MessageHandler:
             log.error(f"[SkinMonitor] Failed to handle dice button click: {e}")
     
     def _handle_settings_request(self, payload: dict) -> None:
-        """Handle settings request"""
         from config import APP_VERSION
         game_path = get_config_option("General", "leaguePath") or ""
         path_valid = self._is_valid_local_league_path(game_path)
         if not path_valid:
-            # The game moved or was never found: the client is open, so it tells where it is
             from injection.config.config_manager import ConfigManager
             from injection.game.game_detector import GameDetector
             found = GameDetector(ConfigManager()).detect_game_dir()
@@ -327,14 +284,12 @@ class MessageHandler:
         log.info(f"[SkinMonitor] Settings data sent: gamePath={game_path}, valid={path_valid}")
 
     def _handle_appear_offline(self, payload: dict) -> None:
-        """Show the player offline to their friends, or online again."""
         offline = getattr(self.shared_state, "appear_offline", None)
         if offline:
             offline.set_enabled(bool(payload.get("enabled")))
         self._send_response(json.dumps({"type": "appear-offline", "enabled": self._appears_offline()}))
 
     def _handle_auto_accept(self, payload: dict) -> None:
-        """Accept found matches for the player, or leave them to them."""
         auto_accept = getattr(self.shared_state, "auto_accept", None)
         if auto_accept:
             auto_accept.set_enabled(bool(payload.get("enabled")))
@@ -347,7 +302,6 @@ class MessageHandler:
         return bool(getattr(getattr(getattr(self, "shared_state", None), "appear_offline", None), "enabled", False))
 
     def _handle_game_path_save(self, payload: dict) -> None:
-        """Save the game folder the player typed, once it holds the game"""
         game_path = str(payload.get("gamePath") or "").strip()
         valid = self._is_valid_local_league_path(game_path)
         if valid:
@@ -360,7 +314,6 @@ class MessageHandler:
         self._send_response(json.dumps({"type": "game-path-result", "gamePath": game_path, "valid": valid}))
 
     def _handle_dismiss_historic(self, payload: dict) -> None:
-        """Dismiss historic mode (close-button on popup)"""
         try:
             from utils.core.historic import (
                 clear_historic_entry,
@@ -388,7 +341,6 @@ class MessageHandler:
         self.shared_state.historic_first_detection_done = True
         log.info("[Dismiss] Historic mode dismissed via popup close button")
 
-        # Broadcast cleared state
         try:
             if hasattr(self.shared_state, "ui_skin_thread") and self.shared_state.ui_skin_thread:
                 self.shared_state.ui_skin_thread._broadcast_historic_state()
@@ -396,14 +348,10 @@ class MessageHandler:
             log.debug("[Dismiss] Failed to broadcast historic state: %s", exc)
 
     def _handle_skin_detection(self, payload: dict) -> None:
-        """Handle skin detection message"""
         skin_name = payload.get("skin")
         if not isinstance(skin_name, str) or not skin_name.strip():
             return
 
-        # Always remember last hover text, even if we currently gate payload processing
-        # (e.g. before lock / during phase transitions). This prevents reconnects from
-        # causing "no last hovered skin" at injection time.
         try:
             self.shared_state.ui_last_text = skin_name.strip()
         except Exception as e:
@@ -420,7 +368,6 @@ class MessageHandler:
         self.skin_processor.process_skin_name(skin_name, self.broadcaster)
     
     def _send_response(self, message: str) -> None:
-        """Send response message to clients"""
         try:
             running_loop = asyncio.get_running_loop()
         except RuntimeError:

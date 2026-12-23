@@ -1,4 +1,3 @@
-
 import os
 import sys
 import unittest
@@ -74,8 +73,6 @@ class DesktopDirTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "Windows known folders")
 class KnownFolderTests(unittest.TestCase):
-    """Reads where Windows keeps this account's folders; touches none of them"""
-
     def test_windows_answers_with_this_accounts_desktop(self):
         desktop = paths._known_folder(FOLDERID_DESKTOP, None)
 

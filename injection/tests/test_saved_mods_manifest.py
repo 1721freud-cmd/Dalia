@@ -16,7 +16,6 @@ from injection.mods.mod_facts import compute_mod_hashes
 from injection.mods.mod_source import DaliaFile
 from injection.mods.storage import ModStorageService
 
-# Library ids of mods LTK Manager held for version 1.5.10 and older
 MOVED_ID = "5e9b2219-f49f-4cf1-bc7e-774fb43e1349"
 GONE_ID = "d6f841c7-140b-4ac2-a11c-b37e18eb8006"
 NIGHT_ID = "799b6c82-8324-4394-a0cf-ddebcd16eba7"
@@ -39,11 +38,6 @@ def write_json(path, payload):
 
 
 class SavedModsTestCase(unittest.TestCase):
-    """Annie's folder holds a custom skin, one deleted long ago and a folder
-    from before archives; the maps a mod and one only LTK Manager held; the
-    voiceovers, written by version 1.5.10, two only LTK Manager held and one it
-    held whose copy is still in Dalia"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -324,10 +318,6 @@ class RemovalTests(SavedModsTestCase):
 
 
 class OlderDaliaManifestTests(SavedModsTestCase):
-    """Manifests version 1.5.10 and older wrote while a category's mods moved
-    into LTK Manager's library: a mod only LTK Manager held is not migrated
-    (the user adds it again); one whose file is still in Dalia is Dalia's own"""
-
     def test_a_mod_only_ltk_manager_held_is_not_listed(self):
         self.assertEqual(sorted(self.voiceovers()), ["Kept VO"])
         self.assertIsNone(find_saved_mod(self.mods_root, "voiceover/Moved VO.fantome"))

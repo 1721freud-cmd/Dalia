@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Command line argument parsing
-"""
-
 import argparse
 
 from config import (
@@ -23,7 +17,6 @@ def setup_arguments() -> argparse.Namespace:
         description="Dalia - Windows UI API skin detection"
     )
     
-    # General arguments
     ap.add_argument("--verbose", action="store_true", default=DEFAULT_VERBOSE,
                    help="Enable verbose logging (developer mode - shows all technical details)")
     ap.add_argument("--debug", action="store_true", default=False,
@@ -35,11 +28,9 @@ def setup_arguments() -> argparse.Namespace:
     ap.add_argument("--lockfile", type=str, default=None)
     
     
-    # Threading arguments
     ap.add_argument("--phase-hz", type=float, default=PHASE_HZ_DEFAULT)
     ap.add_argument("--ws-ping", type=int, default=WS_PING_INTERVAL_DEFAULT)
     
-    # Timer arguments
     ap.add_argument("--timer-hz", type=int, default=TIMER_HZ_DEFAULT, 
                    help="Loadout countdown display frequency (Hz)")
     ap.add_argument("--fallback-loadout-ms", type=int, default=FALLBACK_LOADOUT_MS_DEFAULT, 
@@ -50,7 +41,6 @@ def setup_arguments() -> argparse.Namespace:
                    help="Batch to execute right after skin write (leave empty to disable)")
     
     
-    # Skin download arguments
     ap.add_argument("--download-skins", action="store_true", default=DEFAULT_DOWNLOAD_SKINS, 
                    help="Automatically download skins at startup")
     ap.add_argument("--no-download-skins", action="store_false", dest="download_skins", 
@@ -61,11 +51,8 @@ def setup_arguments() -> argparse.Namespace:
     ap.add_argument("--max-champions", type=int, default=None,
                    help="Limit number of champions to download skins for (for testing)")
 
-    # Testing arguments
     ap.add_argument("--test-download-fail", action="store_true", default=False,
                    help="Force skin download to fail (for testing error handling)")
 
-    # Log management arguments (none - retention managed by age in utils.logging)
 
     return ap.parse_args()
-

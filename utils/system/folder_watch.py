@@ -1,8 +1,3 @@
-"""Block until a file is created or written in some folders.
-
-A Windows change notification: nothing runs while the folders stay quiet,
-where looking again on a timer would wake every few seconds for hours.
-"""
 from __future__ import annotations
 
 import ctypes
@@ -15,9 +10,9 @@ from utils.core.logging import get_logger
 
 log = get_logger()
 
-CHANGED = "changed"  # a file in a folder was created, renamed, deleted or written
-READY = "ready"      # the check made once the folders were watched passed
-WOKEN = "woken"      # wake() was called
+CHANGED = "changed"
+READY = "ready"
+WOKEN = "woken"
 TIMEOUT = "timeout"
 
 _FILE_NOTIFY_CHANGE_FILE_NAME = 0x00000001
@@ -28,9 +23,6 @@ _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 
 class FolderWatch:
-    """Waits for a change directly in one of the folders (not their subfolders),
-    a wake() from another thread, or the timeout."""
-
     def __init__(self) -> None:
         self._kernel = None
         self._wake = None
@@ -49,24 +41,16 @@ class FolderWatch:
             wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE), wintypes.BOOL, wintypes.DWORD,
         ]
         kernel.WaitForMultipleObjects.restype = wintypes.DWORD
-        # Manual reset: once woken (Dalia stops), every later wait returns at once
         wake = kernel.CreateEventW(None, True, False, None)
         if wake:
             self._kernel, self._wake = kernel, wake
 
     def wake(self) -> None:
-        """End the current wait and every later one."""
         if self._kernel is not None:
             self._kernel.SetEvent(self._wake)
 
     def wait(self, folders: Iterable[Path], timeout_s: float,
              ready: Optional[Callable[[], bool]] = None) -> Optional[str]:
-        """Wait for a change in *folders*; None when none of them can be watched.
-
-        *ready* is called once the folders are watched, before waiting: what
-        changed between the caller's last look and the watch sends no
-        notification, so it is looked at there. True ends the wait (READY).
-        """
         if self._kernel is None:
             return None
         kernel = self._kernel

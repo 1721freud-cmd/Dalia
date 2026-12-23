@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Timer Manager
-Manages loadout countdown timer lifecycle
-"""
-
 import logging
 import time
 from typing import Optional
@@ -19,8 +12,6 @@ log = get_logger()
 
 
 class TimerManager:
-    """Manages loadout countdown timer lifecycle"""
-    
     def __init__(
         self,
         lcu: LCU,
@@ -30,16 +21,6 @@ class TimerManager:
         injection_manager=None,
         skin_scraper=None,
     ):
-        """Initialize timer manager
-        
-        Args:
-            lcu: LCU client instance
-            state: Shared application state
-            timer_hz: Timer frequency in Hz
-            fallback_ms: Fallback timer duration in milliseconds
-            injection_manager: Injection manager instance
-            skin_scraper: Skin scraper instance
-        """
         self.lcu = lcu
         self.state = state
         self.timer_hz = timer_hz
@@ -49,23 +30,19 @@ class TimerManager:
         self.ticker: Optional[LoadoutTicker] = None
     
     def maybe_start_timer(self, sess: dict):
-        """Start timer if conditions are met - ONLY on FINALIZATION phase"""
         t = (sess.get("timer") or {})
         phase_timer = str((t.get("phase") or "")).upper()
         left_ms = int(t.get("adjustedTimeLeftInPhase") or 0)
         should_start = False
         probe_used = False
         
-        # ONLY start timer on FINALIZATION phase
         if phase_timer == "FINALIZATION":
-            # Update phase to FINALIZATION if we're currently in ChampSelect
             if self.state.phase == "ChampSelect":
                 if self.state.phase != "FINALIZATION":
                     from utils.core.logging import log_status
                     log_status(log, "Phase", "FINALIZATION", "")
                     self.state.phase = "FINALIZATION"
             
-            # If timer value is not ready yet, probe a few times
             if left_ms <= 0:
                 for _ in range(WS_PROBE_ITERATIONS):
                     s2 = self.lcu.session or {}
@@ -77,7 +54,6 @@ class TimerManager:
                         break
                     time.sleep(WS_PROBE_SLEEP_MS / 1000.0)
             
-            # Start timer only if we have a positive value
             if left_ms > 0:
                 should_start = True
         
@@ -109,4 +85,3 @@ class TimerManager:
                             skin_scraper=self.skin_scraper
                         )
                         self.ticker.start()
-

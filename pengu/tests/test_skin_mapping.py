@@ -9,10 +9,6 @@ from pengu.processing.skin_mapping import SkinMapping
 
 
 class SkinMappingTests(unittest.TestCase):
-    """A Swiftplay skin name missing from the mapping (wrong locale folder or
-    a skin newer than the resources) fell back to the first substring match,
-    so "Dimension Breaker Jinx" resolved to Sion's base skin"""
-
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

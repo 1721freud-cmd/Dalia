@@ -1,4 +1,3 @@
-"""A mod's GameData: declared edits of the game's BINs (injection.wadalign.gamedata)."""
 import json
 import struct
 import tempfile
@@ -137,8 +136,6 @@ class ContainerTests(unittest.TestCase):
 
 
 class ObjectTests(unittest.TestCase):
-    """objects: objects created (a clone, or of a class) with their set, and removed"""
-
     COPY = "Maps/Chunks/ShopCopy"
 
     def test_a_clone_copies_its_source_then_its_set_applies(self):
@@ -151,7 +148,7 @@ class ObjectTests(unittest.TestCase):
         copy = objs[fnv1a(self.COPY)]
         self.assertEqual(copy.class_hash, fnv1a("Chunk"))
         self.assertEqual(value(copy, "items"), value(winter_shop(), "items"))
-        self.assertEqual(value(objs[fnv1a(SHOP)], "items").data[2][0][1], item(1))  # the source is unchanged
+        self.assertEqual(value(objs[fnv1a(SHOP)], "items").data[2][0][1], item(1))
         self.assertEqual(pb.object_count, 3)
 
     def test_the_entry_edits_of_the_same_edit_apply_to_a_created_object(self):
@@ -179,10 +176,10 @@ class ObjectTests(unittest.TestCase):
 
     def test_what_cannot_be_created_is_reported_and_the_rest_applies(self):
         out, report = edit({"objects": {
-            SKIN: {"clone": SHOP},  # exists
-            "Maps/A": {"clone": "Maps/Nothing"},  # no such source
-            "Maps/B": {"clone": "Maps/A"},  # created in the same edit: not a source yet
-            "Maps/C": {"clone": SHOP, "class": "Chunk"},  # two shapes at once
+            SKIN: {"clone": SHOP},
+            "Maps/A": {"clone": "Maps/Nothing"},
+            "Maps/B": {"clone": "Maps/A"},
+            "Maps/C": {"clone": SHOP, "class": "Chunk"},
             "Maps/D": {"clone": SHOP},
         }})
         reasons = " ".join(report.skipped)
@@ -210,7 +207,6 @@ class ObjectTests(unittest.TestCase):
         self.assertEqual(value(copy, "path64").data, xxhash.xxh3_64_intdigest(name.lower().encode()).to_bytes(8, "little"))
         self.assertEqual(value(copy, "path").data, name.encode())
         self.assertEqual(value(copy, "other").data, b"Maps/Things/Other")
-        # A name spelled as a hash: only the object hash is known to name it
         hashed = obj()
         _rewrite_own_path(hashed, source, fnv1a(source), "0x12345678", 0x12345678)
         self.assertEqual(value(hashed, "self").data, (0x12345678).to_bytes(4, "little"))

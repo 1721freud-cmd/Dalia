@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Security helpers for Dalia's localhost bridge.
-"""
-
 from urllib.parse import urlparse, urlsplit
 
 
@@ -11,7 +5,6 @@ _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 def is_loopback_origin(origin: str | None) -> bool:
-    """Return True only for browser origins hosted on the local machine."""
     if not origin:
         return False
 
@@ -31,10 +24,6 @@ def is_loopback_origin(origin: str | None) -> bool:
 
 
 def is_loopback_host(host: str | None) -> bool:
-    """Return True only for a Host header naming the local machine.
-
-    Rejects a rebound DNS name that resolves to 127.0.0.1 but is not one.
-    """
     if not host:
         return False
 
@@ -50,7 +39,6 @@ def is_loopback_host(host: str | None) -> bool:
 
 
 def cors_headers_for_origin(origin: str | None) -> dict[str, str]:
-    """Build CORS headers for an allowed loopback origin."""
     if not is_loopback_origin(origin):
         return {}
 

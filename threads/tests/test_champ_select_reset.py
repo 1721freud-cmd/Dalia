@@ -9,10 +9,6 @@ MORDEKAISER = 82
 
 
 class PhasePollerResetTests(unittest.TestCase):
-    """The WebSocket usually handles ChampSelect first; when the champion is
-    assigned at once (ARAM) it is locked before the phase poller sees the
-    same ChampSelect, which must not unlock it again"""
-
     def setUp(self):
         self.state = SharedState()
         self.lcu = MagicMock()
@@ -41,7 +37,6 @@ class PhasePollerResetTests(unittest.TestCase):
         self.assertTrue(self.state.own_champion_locked)
 
     def test_the_poller_still_resets_when_it_sees_champ_select_first(self):
-        # A lock left over from the previous game
         self.lock_own_champion()
         self.state.champion_exchange_triggered = True
         note_phase_for_reset(self.state, "Lobby")

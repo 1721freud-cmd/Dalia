@@ -11,13 +11,10 @@ from injection.mods.mod_source import DaliaFile
 from injection.mods.storage import ModStorageService
 from utils.core import mod_historic
 
-# The library id of a mod only LTK Manager held (version 1.5.10 and older)
 LTK_ID = "5e9b2219-f49f-4cf1-bc7e-774fb43e1349"
 
 
 class SynchronousThread:
-    """threading.Thread running its target at start(): the test sees what it did."""
-
     def __init__(self, target, **_):
         self.target = target
 
@@ -68,7 +65,6 @@ class CategoryModHistoricTests(unittest.TestCase):
         self.assertIn('Saved VFX', apply.call_args.args[0])
 
     def test_a_history_listing_a_mod_under_two_categories_selects_it_once(self):
-        """Before #379 each category write also listed its paths under "others"."""
         legacy = {'vfx': ['vfx/Saved VFX'], 'others': ['vfx/Saved VFX']}
         with patch('utils.core.mod_historic.load_mod_historic', return_value=legacy), \
                 patch('injection.mods.mod_source.link_or_extract', side_effect=self.link):
@@ -90,7 +86,6 @@ class CategoryModHistoricTests(unittest.TestCase):
         self.assertNotIn('Saved VFX', names)
 
     def test_a_picked_mod_deleted_since_is_dropped_not_injected(self):
-        """The pick keeps the source its mod had when it was picked: its file is gone since"""
         (self.storage.mods_root / 'maps' / self.storage.CATEGORY_METADATA).write_text(json.dumps({
             'mods': {'Rift': {'name': 'Rift', 'path': 'Rift'}},
         }), encoding='utf-8')
@@ -178,7 +173,6 @@ class CategoryHistoricRoundtripTests(unittest.TestCase):
         self.manager.injector._apply.assert_not_called()
 
     def test_a_saved_mod_stored_as_a_zip_is_selected(self):
-        """An older Dalia's manifest entry (its LTK Manager id) is read as Dalia's own mod"""
         maps = self.storage.mods_root / 'maps'
         (maps / self.storage.CATEGORY_METADATA).write_text(json.dumps({
             'mods': {'Rift': {'name': 'Rift', 'path': 'Rift', 'ltkId': LTK_ID}},
@@ -192,7 +186,6 @@ class CategoryHistoricRoundtripTests(unittest.TestCase):
         self.assertIsNone(self.trigger._find_saved_mod(self.storage, 'fonts', 'maps/Rift.zip'))
 
     def test_a_saved_mod_only_ltk_manager_held_is_not_found(self):
-        """version 1.5.10 and older kept no file of it: the user adds it again"""
         (self.storage.mods_root / 'maps' / self.storage.CATEGORY_METADATA).write_text(json.dumps({
             'mods': {'Rift': {'name': 'Rift', 'path': 'Rift', 'ltkId': LTK_ID}},
         }), encoding='utf-8')

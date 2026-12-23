@@ -25,8 +25,6 @@ class _Key:
 
 
 def fake_winreg(uninstall_entries):
-    """A winreg whose HKLM Uninstall key lists *uninstall_entries* (name -> values, or None for an
-    entry this account may not open)."""
     module = types.SimpleNamespace(
         HKEY_LOCAL_MACHINE='HKLM', HKEY_CURRENT_USER='HKCU',
         KEY_READ=1, KEY_WOW64_64KEY=2, KEY_WOW64_32KEY=4,
@@ -57,7 +55,6 @@ def fake_winreg(uninstall_entries):
 
 class FindIsccRegistryTests(unittest.TestCase):
     def test_an_uninstall_entry_that_cannot_be_opened_is_skipped(self):
-        """One entry with a restrictive ACL raised out of find_iscc, and the installer build failed."""
         with tempfile.TemporaryDirectory() as temporary:
             inno = Path(temporary) / 'Apps' / 'Inno Setup 6'
             inno.mkdir(parents=True)
@@ -102,7 +99,7 @@ class FindIsccSearchTests(unittest.TestCase):
         for compiler in (standard, registered):
             compiler.parent.mkdir()
             compiler.touch()
-        (self.root / 'Inno Setup 11').mkdir()  # No compiler in this installation.
+        (self.root / 'Inno Setup 11').mkdir()
         with patch.object(builder, '_registered_inno_directories', return_value=[registered.parent]), \
                 patch.object(builder.shutil, 'which', return_value='on-path') as which:
             self.assertEqual(builder.find_iscc(), str(registered))

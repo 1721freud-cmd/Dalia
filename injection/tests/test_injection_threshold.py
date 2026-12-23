@@ -13,9 +13,6 @@ from threads.handlers.injection_trigger import InjectionTrigger
 
 
 class InjectionThresholdRangeTests(unittest.TestCase):
-    """The injection threshold stays between 0.35 and 2 seconds: writing the
-    skin takes ~0.1 s, and the client must confirm the forced base skin"""
-
     def test_values_are_kept_within_the_range(self):
         self.assertEqual(config.clamp_injection_threshold(0.1), 0.35)
         self.assertEqual(config.clamp_injection_threshold(0.42), 0.42)
@@ -49,11 +46,6 @@ class InjectionThresholdRangeTests(unittest.TestCase):
 
 
 class BaseSkinConfirmationTests(unittest.TestCase):
-    """The recommended threshold comes from how long the client takes to show
-    a forced base skin. Timed from after the client's answer, each sample
-    lasted until the end of champion select: about the threshold itself, so
-    the recommendation always ended at the maximum"""
-
     BASE_SKIN = 55000
 
     def setUp(self):
@@ -72,7 +64,6 @@ class BaseSkinConfirmationTests(unittest.TestCase):
         self.addCleanup(base_skin_tracker.cancel_tracking)
 
     def force_base_skin(self, request):
-        """Force the base skin: *request* stands for the client's answer to it."""
         trigger = object.__new__(InjectionTrigger)
         session = {"actions": [], "myTeam": [{"cellId": 0, "selectedSkinId": self.BASE_SKIN}]}
         trigger.lcu = SimpleNamespace(session=session, set_my_selection_skin=request)
@@ -83,7 +74,7 @@ class BaseSkinConfirmationTests(unittest.TestCase):
 
     def test_a_confirmation_that_precedes_the_clients_answer_is_timed(self):
         def request(skin_id):
-            base_skin_tracker.on_skin_confirmed(skin_id)  # the session update
+            base_skin_tracker.on_skin_confirmed(skin_id)
             return True
 
         self.force_base_skin(request)

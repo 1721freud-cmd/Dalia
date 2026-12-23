@@ -47,8 +47,6 @@ class CategoryHistoryWriteTests(unittest.TestCase):
 
 
 class MapModsPerMapHistoryTests(unittest.TestCase):
-    """One map mod is remembered per map"""
-
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

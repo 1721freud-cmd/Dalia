@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Lobby Processor
-Processes lobby state and detects Swiftplay mode
-"""
-
 import logging
 import time
 from lcu import LCU
@@ -16,8 +9,6 @@ log = get_logger()
 
 
 class LobbyProcessor:
-    """Processes lobby state and detects Swiftplay mode"""
-    
     def __init__(
         self,
         lcu: LCU,
@@ -26,29 +17,18 @@ class LobbyProcessor:
         skin_scraper=None,
         swiftplay_handler=None,
     ):
-        """Initialize lobby processor
-        
-        Args:
-            lcu: LCU client instance
-            state: Shared application state
-            injection_manager: Injection manager instance
-            skin_scraper: Skin scraper instance
-            swiftplay_handler: Swiftplay handler instance
-        """
         self.lcu = lcu
         self.state = state
         self.injection_manager = injection_manager
         self.skin_scraper = skin_scraper
         self.swiftplay_handler = swiftplay_handler
         
-        # Lobby mode monitoring (poll at 5 Hz)
         self._lobby_mode_check_interval = 0.2
         self._last_lobby_check = 0.0
         self._last_lobby_mode = None
         self._last_lobby_queue = None
     
     def process_lobby_state(self, force: bool = False):
-        """Monitor lobby state and detect Swiftplay mode changes."""
         now = time.time()
         if not force and (now - self._last_lobby_check) < self._lobby_mode_check_interval:
             return
@@ -72,14 +52,11 @@ class LobbyProcessor:
         is_swiftplay = False
         if detected_mode and isinstance(detected_mode, str) and detected_mode.upper() in SWIFTPLAY_MODES:
             is_swiftplay = True
-        # Queue ID fallback - reliable Swiftplay/Quickplay indicator even when game_mode is missing or CLASSIC
         elif detected_queue in SWIFTPLAY_QUEUE_IDS:
             is_swiftplay = True
             log.debug(f"[phase] lobby: Swiftplay via queue {detected_queue} fallback (detected_mode={detected_mode})")
             if not detected_mode:
                 detected_mode = "SWIFTPLAY"
-        # Stored queue ID fallback: only trust if we were already in Swiftplay mode
-        # (prevents stale queue ID from a previous session from triggering false detection)
         elif detected_queue is None and self.state.current_queue_id in SWIFTPLAY_QUEUE_IDS and self.state.is_swiftplay_mode:
             is_swiftplay = True
             detected_queue = self.state.current_queue_id
@@ -123,7 +100,6 @@ class LobbyProcessor:
                         detected_queue=detected_queue,
                     )
             else:
-                # Already in Swiftplay mode, continue monitoring
                 if self.swiftplay_handler:
                     self.swiftplay_handler.monitor_swiftplay_matchmaking()
                     self.swiftplay_handler.poll_swiftplay_champion_selection()
@@ -156,8 +132,6 @@ class LobbyProcessor:
             self._last_lobby_queue = detected_queue
     
     def reset_lobby_tracking(self):
-        """Reset lobby tracking when leaving the lobby phase"""
         self._last_lobby_mode = None
         self._last_lobby_queue = None
         self._last_lobby_check = 0.0
-

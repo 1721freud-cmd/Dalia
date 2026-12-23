@@ -11,9 +11,6 @@ TICKER_ID = 3
 
 
 class TickerErrorTests(unittest.TestCase):
-    """An error inside the countdown used to kill the ticker with the countdown
-    still flagged active, so no ticker ran again and the match had no skin"""
-
     def setUp(self):
         self.state = SharedState()
         self.state.phase = 'FINALIZATION'
@@ -31,7 +28,6 @@ class TickerErrorTests(unittest.TestCase):
         self.addCleanup(log.stop)
 
     def test_the_plugins_are_told_once_when_the_mods_lock(self):
-        """At the injection threshold: the selection is taken, a later change is not applied"""
         import json
 
         self.state.skin_write_ms = 150
@@ -43,7 +39,7 @@ class TickerErrorTests(unittest.TestCase):
         self.ticker.run()
         self.assertEqual([message for _left, message in told], [{"type": "custom-mods-locked", "locked": True}])
         self.assertLessEqual(told[0][0], 150)
-        self.ticker.injection_trigger.trigger_injection.assert_called()  # the same moment as the injection
+        self.ticker.injection_trigger.trigger_injection.assert_called()
 
     def test_a_countdown_without_plugins_goes_on(self):
         self.state.ui_skin_thread = None

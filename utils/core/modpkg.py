@@ -1,20 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Mod Package (.modpkg) Reader
-Reads LeagueToolkit's .modpkg format (format version 1, specified in
-docs/design/modpkg.md of LeagueToolkit/league-mod) and unpacks it into the mod
-folder layout Dalia packs into a .fantome:
-
-    META/info.json                         written from the package metadata
-    META/image.webp                        the package thumbnail, if any
-    WAD/<name>.wad.client/<hash>.<ext>     one loose file per chunk
-
-Files are named by their path hash, the key the game and a WAD use inside
-one, so no path stored in a package ever becomes a file name. Only the base
-layer is unpacked: other layers are optional content Dalia cannot toggle.
-"""
-
 from __future__ import annotations
 
 import json
@@ -39,29 +22,26 @@ _MAGIC = b"_modpkg_"
 _FORMAT_VERSION = 1
 _NONE = 0xFFFFFFFF
 _BASE_LAYER = b"base"
-# The spec's name for the metadata chunk, then the one early packages used
 _METADATA_PATHS = (b"_meta_/info.msgpack", b"_meta_/metadata.msgpack")
 _THUMBNAIL_PATH = b"_meta_/thumbnail.webp"
 
 _U32 = struct.Struct("<I")
 _I32 = struct.Struct("<i")
-_HEADER = struct.Struct("<III")  # format version, signature size, chunk count
-_RECORD = struct.Struct("<QQBQQQQIII")  # one table of contents entry, 61 bytes
+_HEADER = struct.Struct("<III")
+_RECORD = struct.Struct("<QQBQQQQIII")
 
 _RAW = 0
 _ZSTD = 1
-# Far above any file the game ships, low enough to refuse a decompression bomb
 _MAX_CHUNK_SIZE = 512 * 1024 * 1024
 _DECOMPRESS_STEP = 16 * 1024 * 1024
 
-# The .fantome format only reads WAD folders named like the game's WAD files
 _WAD_FOLDER = re.compile(r"[a-z0-9_.-]+\.wad(\.client)?")
 _EXTENSION = re.compile(r"\.[a-z0-9_-]{1,16}")
 _HEX_NAME = re.compile(r"[0-9a-fA-F]{16}")
 
 
 class ModpkgError(ValueError):
-    """The file is not a .modpkg package Dalia can read"""
+    pass
 
 
 class _Record(NamedTuple):
@@ -78,11 +58,7 @@ class _Record(NamedTuple):
 
 
 class ModPackage:
-    """A mounted package: header, tables and table of contents, checked as the
-    spec's reader requirements ask before any file is read"""
-
     def __init__(self, data) -> None:
-        """Mount a package held in a bytes-like object (bytes, mmap)"""
         self._data = data
         cursor = _Cursor(data)
         if cursor.take(len(_MAGIC)) != _MAGIC:
@@ -90,7 +66,7 @@ class ModPackage:
         version, signature_size, chunk_count = cursor.unpack(_HEADER)
         if version != _FORMAT_VERSION:
             raise ModpkgError(f"Unsupported .modpkg format version {version}")
-        cursor.take(signature_size)  # reserved, format version 1 defines no signature
+        cursor.take(signature_size)
 
         self.layers = [(cursor.counted_name(), cursor.unpack(_I32)[0]) for _ in cursor.count(8)]
         self.paths = [cursor.terminated_name() for _ in cursor.count(1)]
@@ -110,7 +86,6 @@ class ModPackage:
         for index in range(chunk_count):
             record = _Record._make(_RECORD.unpack_from(data, cursor.offset + index * _RECORD.size))
             self._check_record(record)
-            # One path holds one file per layer, whichever WADs list it
             content = (record.uncompressed_checksum, record.uncompressed_size)
             if contents.setdefault((record.path_hash, record.layer_index), content) != content:
                 raise ModpkgError(f"The .modpkg holds two different files for {self.paths[record.path_index]}")
@@ -122,7 +97,7 @@ class ModPackage:
         placed = set()
         for record in self.records:
             if record.layer_index == _NONE:
-                continue  # metadata
+                continue
             if record.layer_index != base_layer:
                 optional_layers.add(self.layers[record.layer_index][0])
                 continue
@@ -135,7 +110,7 @@ class ModPackage:
                 self.unplaced_file_count += 1
                 continue
             if (folder, path_hash) in placed:
-                continue  # listed twice for one WAD
+                continue
             placed.add((folder, path_hash))
             self._wad_files[f"WAD/{folder}/{path_hash:016x}{_extension(stored_path)}"] = record
         self.optional_layers = sorted(optional_layers)
@@ -144,7 +119,6 @@ class ModPackage:
     @classmethod
     @contextmanager
     def open(cls, path: Union[str, Path]) -> Iterator["ModPackage"]:
-        """Mount the package at *path*; file data is only read on demand"""
         with open(path, "rb") as stream:
             if os.fstat(stream.fileno()).st_size == 0:
                 raise ModpkgError("Not a .modpkg mod package")
@@ -153,7 +127,6 @@ class ModPackage:
 
     @property
     def wad_file_count(self) -> int:
-        """Number of game files the unpacked mod holds"""
         return len(self._wad_files)
 
     def _check_record(self, record: _Record) -> None:
@@ -164,12 +137,9 @@ class ModPackage:
             or (record.wad_index != _NONE and record.wad_index >= len(self.wads))
             or record.data_offset + record.compressed_size > len(self._data)
         ):
-            # Packages from league-mod 0.2.0 and older also end up here: their
-            # metadata sits where the table of contents is expected
             raise ModpkgError("The .modpkg is damaged or was packed by an early LeagueToolkit version")
 
     def read(self, record: _Record) -> bytes:
-        """A file's bytes, decompressed and checked against its checksum"""
         name = self.paths[record.path_index]
         if record.uncompressed_size > _MAX_CHUNK_SIZE:
             raise ModpkgError(f"File too large in the .modpkg: {name}")
@@ -195,7 +165,6 @@ class ModPackage:
         )
 
     def metadata(self) -> dict:
-        """The package's metadata document, or {} when it is missing or unreadable"""
         for path in _METADATA_PATHS:
             record = self._meta_file(path)
             if record is None:
@@ -209,7 +178,6 @@ class ModPackage:
         return {}
 
     def _info_json(self) -> bytes:
-        """META/info.json as a .fantome carries it (the mod name lives there)"""
         metadata = self.metadata()
         authors = metadata.get("authors")
         author_names = [
@@ -226,7 +194,6 @@ class ModPackage:
         return json.dumps(info, ensure_ascii=False, indent=2).encode("utf-8")
 
     def _layout(self) -> dict[str, Union[bytes, _Record]]:
-        """Relative path -> the bytes or package file it holds, for the unpacked mod"""
         layout = self._cached_layout
         if layout is None:
             layout = {"META/info.json": self._info_json()}
@@ -238,26 +205,20 @@ class ModPackage:
         return layout
 
     def file_paths(self) -> list[str]:
-        """Relative paths of the files in the unpacked mod, without reading them"""
         return sorted(self._layout())
 
     def read_file(self, relative_path: str) -> bytes:
-        """The bytes of one file of the unpacked mod, by its path in file_paths
-        (KeyError when it has none)"""
         source = self._layout()[relative_path]
         return source if isinstance(source, bytes) else self.read(source)
 
     def file_size(self, relative_path: str) -> int:
-        """The size of one file of the unpacked mod, without reading it (KeyError when it has none)"""
         source = self._layout()[relative_path]
         return len(source) if isinstance(source, bytes) else source.uncompressed_size
 
     def layer_files(self) -> Iterator[tuple[str, int, str, int, "_Record"]]:
-        """(layer, layer priority, WAD file name, path hash, record) of every
-        game file of every layer, as the injection places them."""
         for record in self.records:
             if record.layer_index == _NONE:
-                continue  # metadata
+                continue
             name, priority = self.layers[record.layer_index]
             if record.wad_index != _NONE:
                 folder, path_hash = self.wads[record.wad_index].lower(), record.path_hash
@@ -270,7 +231,6 @@ class ModPackage:
             yield name, priority, folder, path_hash, record
 
     def layer_game_data(self) -> dict:
-        """{layer name: its GameData document} from the package metadata."""
         out = {}
         for layer in self.metadata().get("layers") or []:
             if isinstance(layer, dict) and layer.get("name") and layer.get("game_data"):
@@ -278,31 +238,25 @@ class ModPackage:
         return out
 
     def iter_files(self) -> Iterator[tuple[str, bytes]]:
-        """(relative path, bytes) of every file in the unpacked mod, sorted by path"""
         for relative_path in self.file_paths():
             yield relative_path, self.read_file(relative_path)
 
 
 def is_modpkg(path: Union[str, Path]) -> bool:
-    """Whether the file at *path* is a .modpkg package, whatever its name (a
-    package linked into the injection's mods folder has no extension)."""
     try:
         with open(path, "rb") as handle:
             return handle.read(len(_MAGIC)) == _MAGIC
-    except OSError:  # missing, or a folder
+    except OSError:
         return False
 
 
 def check_modpkg(path: Union[str, Path]) -> None:
-    """Raise ModpkgError unless *path* is a .modpkg Dalia can inject: its
-    header and table of contents readable, and game files in its base layer."""
     with ModPackage.open(path) as package:
         if not package.wad_file_count:
             raise ModpkgError("The .modpkg has no game files Dalia can inject")
 
 
 def extract_modpkg(source: Union[str, Path], dest_dir: Union[str, Path]) -> None:
-    """Unpack a .modpkg into *dest_dir* as a mod folder Dalia can repack"""
     source = Path(source)
     dest_dir = Path(dest_dir)
     with ModPackage.open(source) as package:
@@ -325,8 +279,6 @@ def extract_modpkg(source: Union[str, Path], dest_dir: Union[str, Path]) -> None
 
 
 class _Cursor:
-    """Reads the header and tables front to back, never past the end"""
-
     def __init__(self, data) -> None:
         self.data = data
         self.offset = 0
@@ -346,7 +298,6 @@ class _Cursor:
         return fmt.unpack(self.take(fmt.size))
 
     def count(self, min_entry_size: int) -> range:
-        """A table's entry count, checked against the bytes left to hold it"""
         (count,) = self.unpack(_U32)
         if count * min_entry_size > self.remaining:
             raise ModpkgError("The .modpkg file is truncated")
@@ -361,12 +312,11 @@ class _Cursor:
         if end < 0:
             raise ModpkgError("The .modpkg file is truncated")
         raw = self.take(end - self.offset)
-        self.offset += 1  # the terminator
+        self.offset += 1
         return _decode_name(raw)
 
 
 def _decode_name(raw: bytes) -> str:
-    """A table name, refused if extracting under it could leave the output folder"""
     try:
         name = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -377,19 +327,10 @@ def _decode_name(raw: bytes) -> str:
 
 
 def _canonical(name: str) -> bytes:
-    """A name as the format compares it: ASCII-lowercased"""
     return name.encode("utf-8").lower()
 
 
 def _legacy_wad_path(stored_path: str) -> tuple[Optional[str], int]:
-    """(WAD folder, path hash) of a file from a package written before the WAD table.
-
-    league-mod 0.2 and older stored no WAD table: the WAD was the first folder of
-    the path (aatrox.wad.client\\data\\...) and the path hash covered the whole
-    path, so the hash the game knows the file by is recomputed from the rest.
-    Today's packer turns every such folder into a WAD target, so a file without
-    one under a folder named like a WAD can only come from those packages.
-    """
     wad, _, inner_path = stored_path.replace("\\", "/").partition("/")
     if not inner_path:
         return None, 0
@@ -400,7 +341,6 @@ def _legacy_wad_path(stored_path: str) -> tuple[Optional[str], int]:
 
 
 def _extension(stored_path: str) -> str:
-    """The stored path's extension, kept on the unpacked file as a hint"""
     suffix = PurePosixPath(stored_path.replace("\\", "/")).suffix.lower()
     return suffix if _EXTENSION.fullmatch(suffix) else ""
 
@@ -410,7 +350,6 @@ def _text(value: object) -> str:
 
 
 def _decompress(stored: bytes, size: int) -> Optional[bytes]:
-    """Decode a Zstandard frame, reading at most one byte past the expected size"""
     parts = []
     total = 0
     try:
@@ -426,7 +365,6 @@ def _decompress(stored: bytes, size: int) -> Optional[bytes]:
     return b"".join(parts)
 
 
-# MessagePack, as much of it as the metadata document can use (big-endian)
 _MSGPACK_NUMBERS = {
     0xCA: struct.Struct(">f"),
     0xCB: struct.Struct(">d"),
@@ -439,7 +377,6 @@ _MSGPACK_NUMBERS = {
     0xD2: struct.Struct(">i"),
     0xD3: struct.Struct(">q"),
 }
-# Head byte -> (value kind, length field)
 _MSGPACK_SIZED = {
     0xC4: ("bin", struct.Struct(">B")),
     0xC5: ("bin", struct.Struct(">H")),
@@ -461,7 +398,6 @@ _MSGPACK_MAX_DEPTH = 32
 
 
 def _unpack_msgpack(data: bytes) -> object:
-    """Decode one MessagePack value"""
     try:
         value, _ = _msgpack_value(data, 0, 0)
     except (IndexError, struct.error, TypeError, UnicodeDecodeError):
@@ -490,7 +426,6 @@ def _msgpack_value(data: bytes, offset: int, depth: int) -> tuple[object, int]:
         number = _MSGPACK_NUMBERS[head]
         return number.unpack_from(data, offset)[0], offset + number.size
     if head in _MSGPACK_FIXEXT_SIZES:
-        # Extension values mean nothing to the metadata schema: skip type and data
         return _msgpack_skip(data, offset, 1 + _MSGPACK_FIXEXT_SIZES[head])
     if head not in _MSGPACK_SIZED:
         raise ModpkgError(f"Unreadable .modpkg metadata (byte 0x{head:02x})")

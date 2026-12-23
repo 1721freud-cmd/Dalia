@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Build script for Dalia using PyInstaller
-Fast builds with Windows UI API support
-"""
-
 import sys
 import subprocess
 import shutil
@@ -25,23 +18,19 @@ if sys.version_info < MIN_PYTHON:
 
 
 def print_header(title):
-    """Print a formatted header"""
     print("\n" + "=" * 70)
     print(f"  {title}")
     print("=" * 70 + "\n")
 
 
 def print_step(step_num, total_steps, description):
-    """Print a step description"""
     print(f"\n[Step {step_num}/{total_steps}] {description}")
     print("-" * 70)
 
 
 def clean_previous_builds():
-    """Clean previous build output (preserves build/ cache for faster rebuilds)"""
     print_step(1, 4, "Cleaning Previous Build Output")
     
-    # Only clean dist/ - preserve build/ folder for PyInstaller cache
     dirs_to_clean = ["dist"]
     
     for dir_name in dirs_to_clean:
@@ -53,20 +42,16 @@ def clean_previous_builds():
             except Exception as e:
                 print(f"[ERROR] Failed to remove {dir_name}/: {e}")
     
-    # Check if build cache exists
     if (ROOT / "build").exists():
         print("[INFO] Preserved build/ folder for faster incremental builds")
     else:
         print("[INFO] No build/ cache found - this will be a full build")
     
-    # Note: injection/ directories are no longer cleaned as they contain real scripts
-    # that need to be preserved (tools, config, etc.)
     
     return True
 
 
 def build_pengu_loader():
-    """Build the vendored Pengu Loader source before packaging Dalia."""
     print_step(2, 4, "Building Pengu Loader From Source")
 
     script = ROOT / "scripts" / "build_pengu_loader.py"
@@ -79,10 +64,8 @@ def build_pengu_loader():
 
 
 def build_with_pyinstaller():
-    """Build executable using PyInstaller with multi-threading"""
     print_step(3, 4, "Building with PyInstaller (Multi-threaded)")
 
-    # Use spec file which has all the configuration
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--clean",
@@ -102,7 +85,6 @@ def build_with_pyinstaller():
 
 
 def organize_output():
-    """Organize output files and verify"""
     print_step(4, 4, "Organizing Output & Verification")
     
     dist_folder = ROOT / "dist/Dalia"
@@ -115,16 +97,13 @@ def organize_output():
 
 
 def main():
-    """Main build process"""
     print_header("Dalia - PyInstaller Build")
     
     start_time = time.time()
     
-    # Execute build steps
     if not clean_previous_builds():
         sys.exit(1)
 
-    # --skip-pengu-loader packages the existing Pengu Loader build as-is
     if "--skip-pengu-loader" not in sys.argv[1:] and not build_pengu_loader():
         sys.exit(1)
 
@@ -134,7 +113,6 @@ def main():
     if not organize_output():
         print("[WARNING] Verification incomplete, but build may have succeeded")
     
-    # Print summary
     elapsed_time = time.time() - start_time
     minutes = int(elapsed_time // 60)
     seconds = int(elapsed_time % 60)
@@ -168,4 +146,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

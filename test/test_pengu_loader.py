@@ -12,7 +12,6 @@ from unittest.mock import patch
 import config
 import utils.integration.pengu_loader as pengu_loader
 
-# The tests replace it (a developer's own standalone Pengu is never kept)
 _REAL_EXTERNAL = pengu_loader._external_pengu_with_dalia_plugins
 
 
@@ -33,7 +32,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
         self.pengu_dir = state_dir / 'Pengu Loader'
         self.pengu_exe = self.pengu_dir / 'Pengu Loader.exe'
         self.pengu_log = self.pengu_dir / 'pengu.log'
-        # Never write the developer's real config.ini
         self.config_file = state_dir / 'config.ini'
         self.paths = patch.multiple(
             pengu_loader,
@@ -51,7 +49,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
         processes = patch.object(pengu_loader, '_process_running', return_value=False)
         processes.start()
         self.addCleanup(processes.stop)
-        # Never read the developer's real registered hook, or restart their client
         registered = patch.object(pengu_loader, '_registered_pengu_core', return_value=None)
         registered.start()
         self.addCleanup(registered.stop)
@@ -60,7 +57,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
         self.addCleanup(restart.stop)
         pengu_loader._restart_pending = frozenset()
         self.addCleanup(self.paths.stop)
-        # Never close the developer's real Pengu Loader windows
         self.close_menu = patch.object(pengu_loader, '_close_loader_menu')
         self.close_menu.start()
         self.addCleanup(self.close_menu.stop)
@@ -82,7 +78,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
             self.assertNotIn(forbidden, program_source)
 
         self.assertIn('if (!createdNew || (active && Module.IsLoaded))', program_source)
-        # Registry API like current upstream: v1.1.6's "cmd /C reg add" broke on & and ^ in paths
         self.assertNotIn('cmd.exe', ifeo_source)
         self.assertIn('RegistryView.Registry64', ifeo_source)
         self.assertFalse(Path('vendor/PenguLoader-1.1.6/loader/Main/Elevation.cs').exists())
@@ -112,7 +107,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
         self.assertIn('_remove_legacy_pengu_logs(runtime_dir)', source)
         self.assertIn('name.endswith(\'.log\')', spec_source)
         self.assertIn('name.endswith(\'.log.old\')', spec_source)
-        # The loader never replaces itself with another program's release
         self.assertFalse(Path('vendor/PenguLoader-1.1.6/loader/Main/Updater.cs').exists())
 
     @patch.object(pengu_loader, '_is_available', return_value=True)
@@ -177,7 +171,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
     def test_refused_restart_waits_for_the_running_client(
         self, _restart_client, _pids, _running, _activate, _status, _available
     ):
-        # The client isn't ready yet: restart that client once it is
         self.assertTrue(pengu_loader.activate_on_start())
         self.assertEqual(pengu_loader._restart_pending, frozenset({1234}))
 
@@ -209,8 +202,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
     def test_dalia_loader_left_active_is_unloaded_on_exit(
         self, activate, deactivate, restart_client, _running, _status, _available
     ):
-        # --status reports only this loader's own core.dll: an earlier Dalia left it
-        # on without a session, so this Dalia owns it and unloads it when it quits
         self.assertTrue(pengu_loader.activate_on_start())
         activate.assert_not_called()
         state = json.loads(self.session_file.read_text(encoding='utf-8'))
@@ -259,11 +250,9 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
         deactivate.assert_not_called()
 
     def test_cli_output_in_the_windows_code_page_is_read_as_such(self):
-        """#449: a Windows error message in Chinese (GBK) came out as mojibake when read as UTF-8"""
         self.assertEqual(pengu_loader._cli_text('Pengu is currently ACTIVE.'), 'Pengu is currently ACTIVE.')
         self.assertEqual(pengu_loader._cli_text('Pengu has been activated.'.encode('utf-8')),
                          'Pengu has been activated.')
-        # Not UTF-8: read in the system's ANSI code page, as .NET wrote it without a console
         ansi = b'Failed to perform the requested operation.\r\n\xb3\xa2\xca\xd4'
         self.assertEqual(pengu_loader._cli_text(ansi), ansi.decode('mbcs'))
         self.assertEqual(pengu_loader._cli_text(b''), '')
@@ -360,7 +349,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
     @patch.object(pengu_loader, '_is_league_running', return_value=False)
     @patch.object(pengu_loader, 'activate')
     def test_active_hook_is_switched_on_in_config_ini(self, activate, _running, _status, _available):
-        # Left off, e.g. by the loader writing another account's config.ini
         self.config_file.write_text(
             '[General]\ninjection_threshold = 0.5\ndisabled=1\nloaderpath=\n', encoding='mbcs'
         )
@@ -386,8 +374,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
     def test_loader_left_active_still_restarts_the_running_client(
         self, activate, restart_client, _running, _status, _available
     ):
-        # The client may have started while the hook was off, or still run the
-        # plugins of a closed Dalia: it loads Dalia's only when it starts
         self.assertTrue(pengu_loader.activate_on_start())
         activate.assert_not_called()
         restart_client.assert_called_once_with()
@@ -406,7 +392,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
     @patch.object(pengu_loader, '_is_available', return_value=True)
     @patch.object(pengu_loader.subprocess, 'run')
     def test_deactivate_leaves_another_loaders_hook_on(self, run, _available):
-        # --uninstall would still switch off the config.ini that loader's core.dll reads
         other_core = Path(self.temp_dir.name) / 'Other Dalia' / 'core.dll'
         with patch.object(pengu_loader, '_registered_pengu_core', return_value=other_core):
             self.assertTrue(pengu_loader.deactivate())
@@ -426,7 +411,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
         self.assertFalse(self.session_file.exists())
 
     def _other_loader(self, name, core_bytes):
-        """A loader folder with Dalia's plugins whose core.dll holds *core_bytes*."""
         folder = Path(self.temp_dir.name) / name
         for plugin in ('DALIA-SkinMonitor', 'DALIA-UI'):
             (folder / 'plugins' / plugin).mkdir(parents=True)
@@ -442,9 +426,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
             self.assertEqual(pengu_loader._external_pengu_with_dalia_plugins(), standalone)
 
     def test_another_dalias_loader_is_not_kept_as_a_standalone_pengu(self):
-        # The installed Dalia's loader, left registered but switched off when it
-        # quit: a Dalia run from source kept it as it was, and the client
-        # started without the plugins
         installed = self._other_loader('Installed Dalia', b'MZ' + 'Rose Loader core module'.encode('utf-16-le'))
         with patch.object(pengu_loader, '_external_pengu_with_dalia_plugins', _REAL_EXTERNAL), \
                 patch.object(pengu_loader, '_registered_pengu_core', return_value=installed / 'core.dll'):
@@ -467,8 +448,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
     @patch.object(pengu_loader, '_remove_hook', return_value=True)
     @patch.object(pengu_loader.subprocess, 'run')
     def test_shutdown_removes_a_hook_left_on_the_bundled_copy(self, run, remove_hook, _running, _available):
-        # The loader's --uninstall leaves a hook on another core.dll and --status
-        # calls it inactive: the hook stayed while Dalia thought it was gone
         run.side_effect = [
             self._result([], stdout='Pengu has been deactivated.'),
             self._result([], code=1, stdout='Pengu is currently INACTIVE.'),
@@ -496,11 +475,6 @@ class PenguLoaderIntegrationTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == 'win32', 'a loaded DLL is locked on Windows')
 class RuntimeLoaderSyncTests(unittest.TestCase):
-    """Dalia copies its loader to a writable folder at start. With the client
-    open, core.dll is loaded there and can't be replaced: Dalia ran the bundled
-    copy instead, took its own runtime loader for another one, and left its
-    hook on at exit, every time the client was open when Dalia started"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -516,7 +490,7 @@ class RuntimeLoaderSyncTests(unittest.TestCase):
         (self.bundled / 'plugins' / 'DALIA-UI' / 'index.js').write_text('new plugin', encoding='utf-8')
 
     def test_a_core_dll_in_use_keeps_the_runtime_loader(self):
-        loaded = ctypes.WinDLL(str(self.runtime / 'core.dll'))  # the client runs it
+        loaded = ctypes.WinDLL(str(self.runtime / 'core.dll'))
         kernel32 = ctypes.WinDLL('kernel32')
         kernel32.FreeLibrary.argtypes = [ctypes.c_void_p]
         self.addCleanup(kernel32.FreeLibrary, loaded._handle)
@@ -526,17 +500,12 @@ class RuntimeLoaderSyncTests(unittest.TestCase):
                 patch.object(pengu_loader, 'get_user_data_dir', return_value=self.runtime.parent), \
                 self.assertLogs(pengu_loader.log, level='WARNING'):
             self.assertEqual(pengu_loader._resolve_pengu_dir(), self.runtime)
-        # An installed Dalia's own loader folder is left alone
         self.assertEqual([p.name for p in self.runtime.parent.iterdir()], ['Pengu Loader Dalia'])
-        # Everything else was still updated
         self.assertEqual((self.runtime / 'plugins' / 'DALIA-UI' / 'index.js').read_text(encoding='utf-8'), 'new plugin')
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'config.ini is shared through the Windows INI API')
 class ConfigIniTests(unittest.TestCase):
-    """config.ini is read by core.dll and written by the Pengu loader through
-    the Windows INI API (ANSI code page), and by Dalia in Python"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)

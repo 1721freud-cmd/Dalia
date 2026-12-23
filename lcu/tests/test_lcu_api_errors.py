@@ -8,9 +8,6 @@ from lcu.core.lcu_api import LCUAPI
 
 
 class RequestFailureTests(unittest.TestCase):
-    """A request that failed again after reconnecting returned None with no
-    trace, so callers acted on missing data without any hint why"""
-
     def setUp(self):
         session = MagicMock()
         session.get.side_effect = requests.exceptions.ConnectionError('client closed')

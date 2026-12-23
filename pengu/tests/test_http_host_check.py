@@ -5,9 +5,6 @@ from utils.core.security import is_loopback_host
 
 
 class HostHeaderTests(unittest.TestCase):
-    """A rebound DNS name resolving to 127.0.0.1 is same-origin for the page,
-    so the browser sends no Origin: the Host header is the only tell"""
-
     def setUp(self):
         self.handler = HTTPHandler(50000)
 

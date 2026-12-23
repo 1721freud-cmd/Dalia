@@ -10,9 +10,6 @@ SPIRIT_BLOSSOM_RUBY = 69010
 
 
 class OwnedChromaWithoutSkinTests(unittest.TestCase):
-    """A chroma bought without its skin is in the inventory, but the client
-    refuses it, so Swiftplay must still put the base skin in the slot (#73)"""
-
     def setUp(self):
         self.slots = [{"championId": CASSIOPEIA, "skinId": SPIRIT_BLOSSOM_RUBY}]
         responses = {

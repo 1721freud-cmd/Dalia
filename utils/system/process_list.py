@@ -1,13 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-The running processes, from one Windows snapshot
-
-psutil.process_iter opens every process on each call: 160 ms a scan with 255
-processes, seconds under load. That is too slow for the scans Dalia repeats
-while a game runs. The snapshot opens none of them.
-"""
-
 import ctypes
 from ctypes import wintypes
 from typing import List, Tuple
@@ -18,7 +8,6 @@ ERROR_NO_MORE_FILES = 18
 
 
 class _ProcessEntry(ctypes.Structure):
-    """PROCESSENTRY32W"""
     _fields_ = [
         ("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
         ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
@@ -40,10 +29,6 @@ _kernel32.CloseHandle.restype = wintypes.BOOL
 
 
 def running_processes() -> List[Tuple[int, str]]:
-    """(PID, executable name) of every running process.
-
-    Raises OSError when Windows gives no complete list.
-    """
     snapshot = _kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if snapshot == INVALID_HANDLE_VALUE:
         raise ctypes.WinError(ctypes.get_last_error())

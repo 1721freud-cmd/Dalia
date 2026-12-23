@@ -19,7 +19,6 @@ class InstallerSafetyTests(unittest.TestCase):
         section = re.search(r'(?s)\n\[UninstallDelete\](.*?)\n\[', self.script).group(1)
         for directory in ('injection\\overlay', 'injection\\mods'):
             self.assertIn(f'Type: dirifempty; Name: "{{app}}\\{directory}"', section)
-        # Only Dalia's runtime, which an update replaces with files the uninstall log never saw
         self.assertEqual(re.findall(r'Type: filesandordirs; Name: "([^"]+)"', section), ['{app}\\_internal'])
 
     def test_installer_upgrades_replace_legacy_uninstall_actions(self):
@@ -103,7 +102,5 @@ class InstallerSafetyTests(unittest.TestCase):
         self.assertEqual(self.script.count('_CleanupLegacyUninstallEntry();'), 3)
 
     def test_the_uninstaller_no_longer_drives_ltk_manager(self):
-        """Dalia no longer applies skins through LTK Manager, so uninstalling
-        has nothing of Dalia's to remove from it"""
         self.assertNotIn('--remove-ltk-mods', self.script)
         self.assertNotIn('LTK Manager', self.script)

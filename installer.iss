@@ -1,18 +1,12 @@
-; Dalia Installer Script for Inno Setup
-; This creates a proper Windows installer that registers the app
-
 #define MyAppName "Dalia"
 #define MyAppVersion "1.2"
 #define MyAppVersionInfo "1.2.0.0"
 #define MyAppPublisher "Dalia"
 #define MyAppExeName "Dalia.exe"
 #define MyAppDescription "Effortless skin changer for League of Legends"
-; Must match config.SINGLE_INSTANCE_MUTEX_NAME (used by the app to enforce single-instance)
 #define MyAppMutex "Local\RoseSingleInstance"
 
 [Setup]
-; NOTE: The value of AppId uniquely identifies this application.
-; Do not use the same AppId value in installers for other applications.
 AppId={{7C0E5B1A-3D64-4F0B-9A52-D1A11AF10E01}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
@@ -32,13 +26,11 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
-; Replace the old log so upgrades drop its recursive deletes and task removal.
 UninstallLogMode=overwrite
 VersionInfoVersion={#MyAppVersionInfo}
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppDescription}
 VersionInfoProductName={#MyAppName}
-; Prevent install/uninstall while Dalia is running (mutex is created by the running app)
 AppMutex={#MyAppMutex}
 
 [Languages]
@@ -50,9 +42,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "quicklaunchicon"; Description: "{cm:CreateQuickLaunchIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked; OnlyBelowVersion: 6.1; Check: not IsAdminInstallMode
 
 [Files]
-; Main application files
 Source: "dist\Dalia\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\icon.ico"
@@ -64,42 +54,29 @@ Name: "{userappdata}\Microsoft\Internet Explorer\Quick Launch\{#MyAppName}"; Fil
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}} (as Administrator)"; Flags: nowait postinstall skipifsilent shellexec; Verb: runas
 
 [UninstallRun]
-; Uninstall Pengu Loader (removes its IFEO activation and disables the native hook)
 Filename: "{app}\_internal\Pengu Loader\Pengu Loader.exe"; Parameters: "--uninstall --silent"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "DaliaPenguDeactivate"
 
 [UninstallDelete]
-; _internal is Dalia's runtime alone. An update swaps in a whole new tree, whose
-; files the uninstall log never recorded, so remove it with everything in it.
 Type: filesandordirs; Name: "{app}\_internal"
-; Inno tracks installed files. A shared install root can leave untracked files
-; in these folders, so remove the directories only when empty.
 Type: dirifempty; Name: "{app}\injection\mods"
-; Left by version 1.5.10 and older (the old injection's staging), never written now
 Type: dirifempty; Name: "{app}\injection\overlay"
-; %LOCALAPPDATA%\Rose is not listed here: whether it survives is a checkbox on
 ; the uninstaller page, see _KeepUserData() in [Code] ([UninstallDelete] checks
 ; run at install time, not when the user answers)
 
 [Code]
 var
-  { The uninstaller's keep-data checkbox. Left nil in silent mode. }
   KeepUserDataBox: TNewCheckBox;
 
 function _UserDataFolder(): String;
 begin
-  { Dalia stores user data in %LOCALAPPDATA%\Rose }
   Result := ExpandConstant('{localappdata}\Rose');
 end;
 
 function _KeepUserData(): Boolean;
 begin
-  { No page means a silent uninstall, which removes Dalia completely as it
-    always did: only a user who ticks the box keeps their data. }
   Result := (KeepUserDataBox <> nil) and KeepUserDataBox.Checked;
 end;
 
-{ Inno Setup cannot add wizard pages to the uninstaller, so the only way to
-  offer a checkbox is to borrow the progress form's notebook for one step. }
 procedure InitializeUninstallProgressForm();
 var
   Page: TNewNotebookPage;
@@ -147,8 +124,6 @@ begin
   KeepUserDataBox.Caption := 'Keep my data in ' + _UserDataFolder();
   KeepUserDataBox.Checked := True;
 
-  { The uninstaller form only has a Cancel button, on the right. Take its spot
-    for the button that continues and shift Cancel to the left of it. }
   UninstallButton := TNewButton.Create(UninstallProgressForm);
   UninstallButton.Parent := UninstallProgressForm;
   UninstallButton.Width := UninstallProgressForm.CancelButton.Width;
@@ -173,7 +148,6 @@ begin
   if UninstallProgressForm.ShowModal = mrCancel then
     Abort;
 
-  { Put the standard page back for the rest of the run. }
   UninstallButton.Visible := False;
   UninstallProgressForm.PageNameLabel.Caption := SavedPageName;
   UninstallProgressForm.PageDescriptionLabel.Caption := SavedPageDescription;
@@ -199,7 +173,6 @@ begin
     );
     Result := (Processes.Count > 0);
   except
-    { If WMI fails, don't block the uninstall }
     Result := False;
   end;
 end;
@@ -255,8 +228,6 @@ const
   ProfileListKey = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList';
   SystemDrivePrefix = '%SystemDrive%';
 
-{ The loader registers rundll32 "<absolute path to core.dll>", #6000.
-  Use its DLL argument as the ownership check for Run entries and IFEO. }
 function _PenguCoreFromCommand(const Command: string): string;
 var
   Rest: string;
@@ -296,8 +267,6 @@ begin
   if Result then
     exit;
 
-  { When the uninstaller runs under another account, Dalia can have used the
-    desktop user's registered profile with the default AppData layout. }
   if not RegGetSubkeyNames(HKLM64, ProfileListKey, Profiles) then
     exit;
   for I := 0 to GetArrayLength(Profiles) - 1 do
@@ -345,13 +314,11 @@ const
 
 procedure _CleanupStartupRegistry();
 begin
-  { 64-bit and user/machine startup keys }
   _RemoveDaliaPenguStartupValues(HKCU, RunKey);
   _RemoveDaliaPenguStartupValues(HKLM, RunKey);
   _RemoveDaliaPenguStartupValues(HKCU, RunOnceKey);
   _RemoveDaliaPenguStartupValues(HKLM, RunOnceKey);
 
-  { 32-bit view keys (defensive) }
   _RemoveDaliaPenguStartupValues(HKCU, RunKey6432);
   _RemoveDaliaPenguStartupValues(HKLM, RunKey6432);
   _RemoveDaliaPenguStartupValues(HKCU, RunOnce6432);
@@ -368,8 +335,6 @@ var
 begin
   if not RegQueryStringValue(HKLM64, IfeoKey, 'Debugger', Debugger) then
     exit;
-  { A hook whose DLL is gone only breaks the client's start: remove it
-    whoever set it }
   DllPath := _PenguCoreFromCommand(Debugger);
   if (DllPath <> '') and
      ((not FileExists(DllPath)) or ((not OnlyIfMissing) and _IsDaliaPenguCore(DllPath))) then
@@ -396,8 +361,6 @@ begin
     if Actions.Count <> 1 then
       exit;
     Action := Actions.Item(1);
-    { Path and Arguments belong to the executable action Dalia registers.
-      Reading them from any other action fails and leaves the task intact. }
     ActionPath := Action.Path;
     Arguments := Action.Arguments;
     if not (VarIsNull(Arguments) or VarIsEmpty(Arguments)) then
@@ -419,8 +382,6 @@ var
   DisplayName: string;
   Publisher: string;
 begin
-  { Inno owns the AppId-based Apps entry. Remove only our duplicate from older
-    installers, and only when it belongs to this installation. }
   if RegQueryStringValue(HKLM, LegacyUninstallKey, 'InstallLocation', InstallLocation) and
      RegQueryStringValue(HKLM, LegacyUninstallKey, 'DisplayName', DisplayName) and
      RegQueryStringValue(HKLM, LegacyUninstallKey, 'Publisher', Publisher) and
@@ -433,7 +394,6 @@ end;
 
 procedure _DeleteLocalAppDataDalia();
 begin
-  { Ensure user data is removed before running external cleanup }
   DelTree(_UserDataFolder(), True, True, True);
 end;
 
@@ -475,7 +435,6 @@ var
   I: Integer;
 begin
   Workspace := ExpandConstant('{app}') + '.update';
-  { Custom locations may be writable by another process during uninstall. }
   if CompareText(Workspace, ExpandConstant('{autopf}\{#MyAppName}.update')) <> 0 then
     exit;
   if not _IsPlainDirectoryPath(Workspace) then
@@ -519,8 +478,6 @@ begin
       FindClose(Entry);
     end;
 
-    { A snapshot can include files from a shared install directory. Keep the
-      workspace and recovery tool whenever a snapshot still has content. }
     for I := 0 to Folders.Count - 1 do
       if not RemoveDir(Folders[I]) then
       begin
@@ -551,10 +508,7 @@ begin
   begin
     if not _KeepUserData then
       _DeleteLocalAppDataDalia();
-    { Inno removes installed files; a shared/custom install root may also
-      contain unrelated files. Remove the root only when it is empty. }
     RemoveDir(ExpandConstant('{app}'));
-    { The bundled loader cannot deactivate the copy in the user's data. }
     _RemoveDaliaPenguIfeo(False);
     _RemoveDaliaUpdateWorkspace();
   end;
@@ -564,7 +518,6 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    { Clean up a dead hook left by an older Dalia uninstall }
     _RemoveDaliaPenguIfeo(True);
 
     _CleanupLegacyUninstallEntry();

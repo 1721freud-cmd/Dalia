@@ -1,29 +1,4 @@
 #requires -Version 5.1
-<#
-.SYNOPSIS
-    Collect local support diagnostics for Dalia's client UI and game skins.
-.DESCRIPTION
-    Does not activate Pengu, write or restore game files, inject, restart processes, change
-    registry/security settings, download files, or upload anything. Writes only
-    report.txt and report.json to a new report directory. Supports Windows
-    PowerShell 5.1, including machines without Python or PowerShell 7.
-.PARAMETER DaliaPath
-    Dalia installation/source directory (or Dalia.exe). Auto-detected if omitted.
-.PARAMETER LeaguePath
-    League client directory (or LeagueClient.exe). Optional override.
-.PARAMETER DataPath
-    Dalia user data directory. Normally the running client's user profile.
-.PARAMETER OutputDirectory
-    Parent folder for a new Dalia-Diagnostics-* directory. Defaults to Dalia logs/diagnostics.
-.PARAMETER ReportDirectory
-    Exact run folder reserved by the Dalia tray. Enables partial report checkpoints.
-.PARAMETER DaliaVersion
-    Version of the Dalia app requesting this collection.
-.PARAMETER Days
-    Security event lookback, default 7 days. Queries are capped at 500 events/log.
-.PARAMETER SkipNetworkChecks
-    Skip the external time.windows.com clock comparison. Local checks still run.
-#>
 [CmdletBinding()]
 param(
     [string]$DaliaPath,
@@ -49,8 +24,6 @@ $script:IfeoBase = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Exec
 
 function Protect-Text([AllowNull()][object]$Value) {
     $text = [string]$Value
-    # Never collect lockfiles, command lines, full config files, or entire logs.
-    # Also scrub credentials from the small selected error excerpts we retain.
     foreach ($profilePath in $script:ProfilePaths) {
         if ($profilePath) { $text = [regex]::Replace($text, '(?i)' + [regex]::Escape($profilePath.TrimEnd('\')) + '(?=[\\/\s"'']|$)', '%USERPROFILE%') }
     }
@@ -79,7 +52,6 @@ function Invoke-Check([string]$Id, [string]$Stage, [scriptblock]$Action) {
             'If access was denied, run the checker as administrator under the same Windows account and compare reports.'
     }
     finally {
-        # Preserve completed checks if a later Windows query hangs or Dalia exits.
         if ($ReportDirectory) { Write-Reports -Incomplete -Quiet }
     }
 }
@@ -120,7 +92,7 @@ function Invoke-BoundedReadOnlyQuery([string]$FilePath, [string]$Arguments, [int
         [void]$process.Start()
         $stdout = $process.StandardOutput.ReadToEndAsync(); $stderr = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit($TimeoutMs)) {
-            $process.Kill() # Only this collector's query process.
+            $process.Kill()
             throw 'Read-only query timed out.'
         }
         if ($process.ExitCode -ne 0) { throw ('Read-only query exited with code ' + $process.ExitCode) }
@@ -208,11 +180,8 @@ function Get-IniValues([string]$Path, [switch]$WindowsAnsi) {
     } elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) {
         $text = [Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
     } else {
-        # Match the native Windows INI API, not PowerShell 7's UTF-8 default.
         $encoding = [Text.Encoding]::UTF8
         if ($WindowsAnsi) {
-            # User culture can differ from the system non-Unicode code page.
-            # ACP also reflects Windows' optional UTF-8 system locale setting.
             $codePages = Get-RegValues 'SYSTEM\CurrentControlSet\Control\Nls\CodePage'
             if (-not $codePages -or -not $codePages['ACP']) { throw 'Windows ANSI code page could not be determined; refusing to guess how the native hook reads config.ini.' }
             $encoding = [Text.Encoding]::GetEncoding([int]$codePages['ACP'])
@@ -271,8 +240,6 @@ function Get-EnvironmentPathEntries([AllowNull()][string]$Value) {
 function Test-EnvironmentPath([AllowNull()][string]$ProcessValue,
                               [AllowNull()][string]$MachineValue,
                               [AllowNull()][string]$UserValue) {
-    # These are the checker's process/account values. Do not claim to have read
-    # another running process' environment or another account's user PATH.
     $scopes = @(
         @{ name = 'Process'; value = $ProcessValue },
         @{ name = 'Machine'; value = $MachineValue },
@@ -429,8 +396,6 @@ function Test-BridgeDiscoveryRange([int]$Port, [string]$PluginFile) {
 }
 
 function Test-BridgeHttp([ValidateRange(1, 65535)][int]$Port) {
-    # Only this fixed read-only endpoint on numeric loopback is queried. Never
-    # use a proxy, follow redirects, send credentials, or print an arbitrary body.
     $request = [Net.HttpWebRequest]::Create("http://127.0.0.1:$Port/port")
     $request.Proxy = $null; $request.AllowAutoRedirect = $false; $request.KeepAlive = $false
     $request.Timeout = 1500; $request.ReadWriteTimeout = 1500
@@ -578,7 +543,7 @@ function Test-Binary([string]$Path, [string]$Stage, [string]$Id, [switch]$Requir
         if ($_.Exception -is [UnauthorizedAccessException]) { Add-Finding "$Id.download-mark" $Stage 'UNKNOWN' 'Download mark could not be read.' $Path }
     }
     foreach ($dependency in $pe.imports) {
-        if ($dependency -match '^(api-ms-|ext-ms-)') { continue } # API-set contracts need not be files.
+        if ($dependency -match '^(api-ms-|ext-ms-)') { continue }
         if ($dependency -notmatch '^[A-Za-z0-9_.-]+\.dll$') { continue }
         $system = Join-Path $env:windir 'System32'
         if ($pe.machine -eq 332 -and -not $pe.managed -and [Environment]::Is64BitOperatingSystem) { $system = Join-Path $env:windir 'SysWOW64' }
@@ -713,7 +678,7 @@ function Get-EventStatus([string]$Log, [int]$EventId) {
     if ($Log -like '*Windows Defender*') {
         if ($EventId -in @(1121, 1123, 1127)) { return 'FAIL' }
         if ($EventId -in @(1122, 1124, 1128)) { return 'INFO' }
-        return 'WARN' # Detection/remediation does not always mean a block/quarantine.
+        return 'WARN'
     }
     return 'WARN'
 }
@@ -731,7 +696,6 @@ function Read-RelevantEvents([string]$Log, [int[]]$EventIds) {
     }
     $matched = 0
     foreach ($event in $events) {
-        # XML survives missing localized message resources on stripped Windows.
         $xml = [xml]$event.ToXml()
         $fields = @($xml.Event.EventData.Data | ForEach-Object { "{0}={1}" -f $_.Name, $_.'#text' }) -join '; '
         $message = ''
@@ -805,7 +769,6 @@ function Write-Reports([switch]$Incomplete, [switch]$Quiet) {
     Write-Host 'Read report.txt, then share it with Dalia support. Nothing was uploaded.'
 }
 
-# Dot-sourcing exposes pure helpers for the fixture tests without collecting data.
 if ($MyInvocation.InvocationName -eq '.') { return }
 if ($env:OS -ne 'Windows_NT') { throw 'Run this checker on the affected Windows PC.' }
 
@@ -834,7 +797,6 @@ Invoke-Check 'windows' 'Environment' {
 Invoke-Check 'native-query-support' 'Environment' { Initialize-NativeQueries }
 Invoke-Check 'processes' 'Environment' {
     $names = @('Dalia', 'Dalia', 'LeagueClient', 'LeagueClientUx', 'LeagueClientUxRender', 'League of Legends', 'League of Legends (TM) Client', 'Pengu Loader', 'RiotClientServices', 'explorer')
-    # Never read the memory of the main client or the game (MainModule does)
     $noMemoryRead = @('LeagueClient', 'League of Legends', 'League of Legends (TM) Client')
     $session = (Get-Process -Id $PID).SessionId
     $script:Processes = @(Get-Process -ErrorAction Stop | Where-Object { $_.ProcessName -in $names -and $_.SessionId -eq $session } | ForEach-Object {
@@ -1101,9 +1063,6 @@ Invoke-Check 'ifeo-other-settings' 'Environment' {
 }
 
 Invoke-Check 'game-files' 'Game skins' {
-    # Dalia writes the skin into the game's files before a game and puts the
-    # originals back after it; wadalign\applied.json is its record of a skin
-    # not taken back out yet (injection/wadalign/patch.py)
     if (-not $script:UserData) { throw 'Dalia data folder unavailable; specify -DataPath.' }
     $record = Join-Path $script:UserData 'wadalign\applied.json'
     if (-not (Test-Path -LiteralPath $record -PathType Leaf)) {
@@ -1208,8 +1167,6 @@ Invoke-Check 'app-control-policies' 'Security' {
         Add-Finding 'app-control-policies' 'Security' 'UNKNOWN' 'Windows CiTool is unavailable; active App Control policies were not enumerated.' '' 'Use the security events and Smart App Control state. CiTool is absent on older Windows builds.'
         return
     }
-    # Windows read-only policy query. Bound its lifetime; do not execute any
-    # third-party injection tools. The clock check also queries Windows w32tm.
     $startInfo = New-Object Diagnostics.ProcessStartInfo
     $startInfo.FileName = $ciTool; $startInfo.Arguments = '-lp -json'
     $startInfo.UseShellExecute = $false; $startInfo.CreateNoWindow = $true
@@ -1221,7 +1178,7 @@ Invoke-Check 'app-control-policies' 'Security' {
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit(5000)) {
-            $process.Kill() # Only our own CiTool query, never Dalia or League.
+            $process.Kill()
             throw 'CiTool read-only policy query timed out after 5 seconds.'
         }
         if ($process.ExitCode -ne 0) { throw "CiTool policy query exited with $($process.ExitCode): $($stderr.Result)" }
@@ -1265,7 +1222,6 @@ Invoke-Check 'bridge' 'Client UI' {
 }
 
 $eventQueries = @(
-    # Signature-detail 3089 events can drown out actual blocks in a bounded query.
     @{ log = 'Microsoft-Windows-CodeIntegrity/Operational'; ids = @(3033, 3034, 3036, 3076, 3077) },
     @{ log = 'Microsoft-Windows-AppLocker/EXE and DLL'; ids = @(8003, 8004) },
     @{ log = 'Microsoft-Windows-AppLocker/MSI and Script'; ids = @(8006, 8007, 8028, 8029) },

@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Initialization setup (logging and tray manager)
-"""
-
 import logging
 import time
 from typing import Optional
@@ -19,12 +13,9 @@ log = get_logger()
 
 
 def setup_logging_and_cleanup(args: argparse.Namespace) -> None:
-    """Setup logging and clean up old logs and debug folders"""
-    # Clean up old log files on startup
     from utils.core.logging import cleanup_logs
     cleanup_logs()
     
-    # Determine log mode based on flags
     if args.debug:
         log_mode = 'debug'
     elif args.verbose:
@@ -32,17 +23,14 @@ def setup_logging_and_cleanup(args: argparse.Namespace) -> None:
     else:
         log_mode = 'customer'
     
-    # Setup logging (skip log files in dev mode unless explicitly forced)
     force_logs = bool(getattr(args, "logs", False))
     write_logs = (not bool(getattr(args, "dev", False))) or force_logs
     setup_logging(log_mode, write_logs=write_logs)
     install_uncaught_exception_logging()
 
-    # Troubleshooting tells this session's reports from earlier ones
     from utils.core.issue_reporter import start_session
     start_session()
 
-    # Log user detection info (helps diagnose "Run as Administrator" issues)
     current_user, target_user, is_mismatch = get_detected_user_info()
     data_dir = get_user_data_dir()
     if is_mismatch:
@@ -51,15 +39,11 @@ def setup_logging_and_cleanup(args: argparse.Namespace) -> None:
     else:
         log.debug(f"User: {current_user}, Data directory: {data_dir}")
 
-    # Suppress PIL/Pillow debug messages for optional image plugins
     logging.getLogger("PIL").setLevel(logging.INFO)
 
-    # Show startup banner (mode-aware via log_section)
     if log_mode == 'customer':
-        # Simple startup for customer mode
-        pass  # Already shown in setup_logging()
+        pass
     else:
-        # Detailed startup for verbose/debug
         log_section(log, "Dalia Starting", "", {
             "Verbose Mode": "Enabled" if args.verbose else "Disabled",
             "Download Skins": "Enabled" if args.download_skins else "Disabled"
@@ -67,10 +51,6 @@ def setup_logging_and_cleanup(args: argparse.Namespace) -> None:
 
 
 def convert_stored_mods(tray_manager: Optional[TrayManager]) -> None:
-    """Pack the mods an earlier Dalia stored as folders into archives
-    (injection.mods.conversion), before anything else runs: no injection may
-    read a folder while it is converted, and the injection applies skin
-    packages, which are archives. Dalia starts anyway when it fails."""
     from injection.mods.conversion import convert_folder_mods
 
     def progress(index: int, total: int, name: str) -> None:
@@ -81,7 +61,7 @@ def convert_stored_mods(tray_manager: Optional[TrayManager]) -> None:
         converted = convert_folder_mods(progress=progress)
         if converted:
             log_success(log, f"Packed {converted} stored mod(s) into archives", "")
-    except Exception as e:  # noqa: BLE001 - Dalia must start
+    except Exception as e:
         log.warning(f"[MODS] Could not convert the mods stored as folders: {e}")
     finally:
         if tray_manager:
@@ -89,22 +69,16 @@ def convert_stored_mods(tray_manager: Optional[TrayManager]) -> None:
 
 
 def initialize_tray_manager(args: argparse.Namespace) -> Optional[TrayManager]:
-    """Initialize the system tray manager"""
     try:
-        # No callbacks yet: run_league_unlock sets them once the state exists
-        # and replays a Quit or Restart clicked before
         tray_manager = TrayManager()
         tray_manager.start()
         log_success(log, "System tray icon initialized - console hidden", "")
         
-        # Give tray icon a moment to fully initialize
         time.sleep(TRAY_INIT_SLEEP_S)
         
-        # Note: Status will be managed by AppStatus class
         
         return tray_manager
     except Exception as e:
         log.warning(f"Failed to initialize system tray: {e}")
         log.info("Application will continue without system tray icon")
         return None
-

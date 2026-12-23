@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Lock file management for single instance enforcement
-"""
-
 import atexit
 import ctypes
 import os
@@ -21,7 +15,6 @@ from .state import get_app_state
 
 log = get_logger()
 
-# Win32 constant
 ERROR_ALREADY_EXISTS = 183
 
 if sys.platform == "win32":
@@ -33,19 +26,15 @@ if sys.platform == "win32":
 
 
 class LockFile:
-    """Context manager for application lock file"""
-    
     def __init__(self, lock_path: Path):
         self.path = lock_path
         self.file_handle = None
         self._acquired = False
         
     def __enter__(self):
-        """Acquire lock file"""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         
         try:
-            # Try to create lock file exclusively
             self.file_handle = open(self.path, 'x')
             self.file_handle.write(f"{os.getpid()}\n")
             self.file_handle.write(f"{time.time()}\n")
@@ -56,14 +45,12 @@ class LockFile:
             app_state.lock_file_path = self.path
             return self
         except FileExistsError:
-            # Check if stale lock
             if self._is_stale_lock():
                 self.path.unlink()
-                return self.__enter__()  # Retry
+                return self.__enter__()
             raise RuntimeError("Another instance is already running")
     
     def __exit__(self, exc_type, exc_val, exc_tb):
-        """Release lock file"""
         try:
             if self.file_handle:
                 self.file_handle.close()
@@ -74,32 +61,27 @@ class LockFile:
         return False
     
     def _is_stale_lock(self) -> bool:
-        """Check if lock file is from a dead process"""
         try:
             with open(self.path, 'r') as f:
                 lines = f.readlines()
                 if len(lines) >= 1:
                     old_pid = int(lines[0].strip())
-                    # Check if process is still running
                     try:
                         import psutil
                         return not psutil.pid_exists(old_pid)
                     except ImportError:
-                        # Fallback for Windows
                         try:
                             ctypes.windll.kernel32.OpenProcess(0x1000, False, old_pid)
-                            return False  # Process exists
+                            return False
                         except OSError:
-                            return True  # Process doesn't exist
+                            return True
         except (IOError, ValueError):
-            return True  # Assume stale if can't read
+            return True
         return False
 
 
 def create_lock_file() -> bool:
-    """Create a lock file to prevent multiple instances"""
     try:
-        # Create a lock file in the state directory
         state_dir = get_state_dir()
         state_dir.mkdir(parents=True, exist_ok=True)
         
@@ -107,43 +89,34 @@ def create_lock_file() -> bool:
         app_state = get_app_state()
         app_state.lock_file_path = lock_file_path
         
-        # Windows-only approach using file creation
         try:
-            # Try to create the lock file exclusively
             app_state.lock_file = open(lock_file_path, 'x')
             app_state.lock_file.write(f"{os.getpid()}\n")
             app_state.lock_file.write(f"{time.time()}\n")
             app_state.lock_file.flush()
             
-            # Register cleanup function
             atexit.register(cleanup_lock_file)
             
             return True
         except FileExistsError:
-            # Lock file exists, check if process is still running
             try:
                 with open(lock_file_path, 'r') as f:
                     lines = f.readlines()
                     if len(lines) >= 1:
                         old_pid = int(lines[0].strip())
-                        # Check if process is still running (Windows)
                         try:
                             import psutil
                             if psutil.pid_exists(old_pid):
-                                return False  # Another instance is running
+                                return False
                         except ImportError:
-                            # Fallback: try to check if process exists
                             try:
-                                ctypes.windll.kernel32.OpenProcess(0x1000, False, old_pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-                                return False  # Process exists
+                                ctypes.windll.kernel32.OpenProcess(0x1000, False, old_pid)
+                                return False
                             except OSError:
-                                # Process doesn't exist, we can proceed
                                 log.debug(f"Old process {old_pid} no longer exists")
                     
-                    # Old lock file is stale, remove it
                     os.remove(lock_file_path)
                     
-                    # Try again
                     app_state.lock_file = open(lock_file_path, 'x')
                     app_state.lock_file.write(f"{os.getpid()}\n")
                     app_state.lock_file.write(f"{time.time()}\n")
@@ -152,7 +125,6 @@ def create_lock_file() -> bool:
                     return True
                     
             except (IOError, ValueError) as e:
-                # If we can't read the lock file, assume it's stale
                 log.debug(f"Lock file read error: {e}, assuming stale")
                 try:
                     os.remove(lock_file_path)
@@ -172,7 +144,6 @@ def create_lock_file() -> bool:
 
 
 def create_single_instance_mutex() -> bool:
-    """Create a Windows named mutex (kernel-managed) to enforce single instance."""
     if sys.platform != "win32":
         return True
 
@@ -188,14 +159,11 @@ def create_single_instance_mutex() -> bool:
 
         last_error = ctypes.get_last_error()
         if last_error == ERROR_ALREADY_EXISTS:
-            # Another instance already created it
             _kernel32.CloseHandle(handle)
             return False
 
-        # Keep handle alive for process lifetime
         app_state.mutex_handle = handle
 
-        # Optional: clean up old stale lock file left from previous versions
         try:
             stale_lock_path = get_state_dir() / LOCK_FILE_NAME
             if stale_lock_path.exists():
@@ -203,7 +171,7 @@ def create_single_instance_mutex() -> bool:
         except Exception as e:
             log.debug("Could not remove legacy lock file: %s", e)
 
-        atexit.register(cleanup_lock_file)  # reuse existing cleanup hook
+        atexit.register(cleanup_lock_file)
         return True
     except Exception as e:
         log.error(f"Failed to create mutex: {e}")
@@ -212,7 +180,6 @@ def create_single_instance_mutex() -> bool:
 
 @contextmanager
 def update_instance_lock():
-    """Allow direct updater callers to take the same lock as the launcher."""
     if sys.platform != "win32":
         yield False
         return
@@ -222,16 +189,13 @@ def update_instance_lock():
         yield acquired
     finally:
         if acquired and not already_held:
-            # A successful helper handoff keeps its own reference.
             cleanup_lock_file()
 
 
 def cleanup_lock_file() -> None:
-    """Clean up the lock file (and now also the mutex handle)."""
     try:
         app_state = get_app_state()
 
-        # release mutex handle if we own it
         if sys.platform == "win32" and app_state.mutex_handle:
             try:
                 _kernel32.CloseHandle(app_state.mutex_handle)
@@ -243,7 +207,6 @@ def cleanup_lock_file() -> None:
             app_state.lock_file.close()
             app_state.lock_file = None
 
-        # Remove the lock file
         if app_state.lock_file_path and app_state.lock_file_path.exists():
             app_state.lock_file_path.unlink()
     except (IOError, OSError, PermissionError) as e:
@@ -251,9 +214,6 @@ def cleanup_lock_file() -> None:
 
 
 def check_single_instance() -> None:
-    """Check if another instance is already running"""
-
-    # Prefer OS mutex on Windows
     if sys.platform == "win32":
         if not create_single_instance_mutex():
             try:
@@ -268,21 +228,16 @@ def check_single_instance() -> None:
             sys.exit(1)
         return
 
-    # Existing behavior for non-Windows
     if not create_lock_file():
-        # Show error message using Windows MessageBox since console might not be visible
         if sys.platform == "win32":
             try:
-                # MB_OK (0x0) + MB_ICONERROR (0x10) + MB_SETFOREGROUND (0x10000) + MB_TOPMOST (0x40000)
-                # = 0x50010 - Ensures dialog appears on top and gets focus
                 ctypes.windll.user32.MessageBoxW(
                     0, 
                     "Dalia (or another version of it) is already running!\n\nPlease close the existing instance before starting a new one.",
                     "Dalia - Instance Already Running",
-                    0x50010  # MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST
+                    0x50010
                 )
             except (OSError, AttributeError) as e:
-                # Fallback to logging if MessageBox fails
                 log.error(f"Failed to show message box: {e}")
                 log.error("Dalia (or another version of it) is already running!")
                 log.error("Please close the existing instance before starting a new one.")
@@ -290,4 +245,3 @@ def check_single_instance() -> None:
             log.error("Dalia (or another version of it) is already running!")
             log.error("Please close the existing instance before starting a new one.")
         sys.exit(1)
-

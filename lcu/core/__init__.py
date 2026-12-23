@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-LCU Core Package
-Contains core connection, API, and lockfile functionality
-"""
-
 from .client import LCU
 from .lcu_connection import LCUConnection
 from .lcu_api import LCUAPI
@@ -20,4 +13,3 @@ __all__ = [
     'SWIFTPLAY_MODES',
     'SWIFTPLAY_QUEUE_IDS',
 ]
-

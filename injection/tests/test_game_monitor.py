@@ -10,8 +10,6 @@ from injection.game.game_monitor import resume_orphaned_game
 
 
 class SuspendedGameTests(unittest.TestCase):
-    """A stand-in game process, suspended the way Dalia suspends League"""
-
     def setUp(self):
         child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
         self.addCleanup(child.wait)
@@ -19,7 +17,6 @@ class SuspendedGameTests(unittest.TestCase):
         self.game = psutil.Process(child.pid)
         self.game.suspend()
         self.addCleanup(self._resume_quietly)
-        # Only the stand-in counts as the game, never a real League process
         names = patch.object(game_monitor, '_GAME_PROCESS_NAMES', frozenset({self.game.name().lower()}))
         names.start()
         self.addCleanup(names.stop)

@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Core component initialization
-"""
-
 import ctypes
 import sys
 from typing import Optional, Tuple
@@ -22,24 +16,15 @@ log = get_logger()
 
 
 def initialize_core_components(args, injection_threshold: Optional[float] = None) -> Tuple[LCU, LCUSkinScraper, SharedState, InjectionManager]:
-    """
-    Initialize core application components
-    
-    Returns:
-        Tuple of (lcu, skin_scraper, state, injection_manager)
-    """
     set_config_option("General", "installed_version", APP_VERSION)
     
-    # Check for admin rights FIRST (required for injection to work)
     ensure_admin_rights()
 
-    # Ensure mods directory layout exists early (and clean unknown root categories)
     try:
         ModStorageService()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.warning("Failed to initialize mods storage directories: %s", exc)
     
-    # Initialize core components with error handling
     try:
         log.info("Initializing LCU client...")
         lcu = LCU(args.lockfile)
@@ -62,24 +47,21 @@ def initialize_core_components(args, injection_threshold: Optional[float] = None
         log.error(f"Traceback:\n{traceback.format_exc()}")
         log.error("=" * 80)
         
-        # Show error message to user
         if sys.platform == "win32":
             try:
                 ctypes.windll.user32.MessageBoxW(
                     0,
                     f"Dalia failed to initialize:\n\n{str(e)}\n\nCheck the log file for details:\n{get_log_file() or 'N/A'}",
                     "Dalia - Initialization Error",
-                    0x50010  # MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST
+                    0x50010
                 )
             except Exception:
                 pass
         sys.exit(1)
     
-    # Initialize injection manager with database (lazy initialization)
     try:
         log.info("Initializing injection manager...")
         injection_manager = InjectionManager(shared_state=state)
-        # Listing processes takes seconds on Windows: keep it off the startup path
         create_daemon_thread(resume_orphaned_game, "OrphanedGameCheck").start()
         if injection_threshold is not None:
             from config import clamp_injection_threshold
@@ -87,8 +69,6 @@ def initialize_core_components(args, injection_threshold: Optional[float] = None
             log.info(f"Launcher override: setting injection threshold to {injection_threshold:.2f}s")
             injection_manager.injection_threshold = injection_threshold
         log.info("Injection manager initialized")
-        # Don't initialize injection system yet - wait for WebSocket to be active
-        # This will be called in main/__init__.py after WebSocket is ready
     except Exception as e:
         log.error("=" * 80)
         log.error("FATAL ERROR DURING INJECTION MANAGER INITIALIZATION")
@@ -99,18 +79,16 @@ def initialize_core_components(args, injection_threshold: Optional[float] = None
         log.error(f"Traceback:\n{traceback.format_exc()}")
         log.error("=" * 80)
         
-        # Show error message to user
         if sys.platform == "win32":
             try:
                 ctypes.windll.user32.MessageBoxW(
                     0,
                     f"Dalia failed to initialize injection system:\n\n{str(e)}\n\nCheck the log file for details:\n{get_log_file() or 'N/A'}",
                     "Dalia - Injection Error",
-                    0x50010  # MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST
+                    0x50010
                 )
             except Exception:
                 pass
         sys.exit(1)
     
     return lcu, skin_scraper, state, injection_manager
-

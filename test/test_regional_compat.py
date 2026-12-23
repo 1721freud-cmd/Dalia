@@ -7,9 +7,6 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-# Isolate configuration from an installed Dalia instance. The patch is started in
-# setUpModule, not at import: discovery imports every test module before running
-# any, so an import-time patch leaked into the other modules' tests.
 from utils.core import paths
 _test_data = tempfile.TemporaryDirectory()
 _path_patch = patch.object(paths, '_cached_user_data_dir', Path(_test_data.name))
@@ -43,7 +40,6 @@ def process(name='LeagueClientUx.exe', args=None, pid=42, denied=False, exe=''):
 
 @contextmanager
 def running(*procs):
-    """These stand-ins as the running processes"""
     by_pid = {proc.pid: proc for proc in procs}
 
     def open_process(pid):
@@ -52,7 +48,6 @@ def running(*procs):
         return by_pid[pid]
 
     def read_cmdline(pid):
-        # query_cmdline returns None where the process cannot be read
         try:
             return open_process(pid).cmdline()
         except lockfile.psutil.Error:
@@ -336,9 +331,6 @@ class ExternalPenguTests(unittest.TestCase):
 
 
 class LoaderFallbackTests(unittest.TestCase):
-    """When the client starts, Dalia's loader takes over if no loader is active
-    (a standalone Pengu disabled while Dalia runs), without any polling."""
-
     def setUp(self):
         from utils.integration import pengu_loader
         self.loader = pengu_loader
@@ -352,7 +344,6 @@ class LoaderFallbackTests(unittest.TestCase):
         self.status = self.enterContext(patch.object(self.loader, 'get_status', return_value=self.loader.PenguStatus.INACTIVE))
         self.activate = self.enterContext(patch.object(self.loader, 'activate_on_start', return_value=True))
         self.restart = self.enterContext(patch.object(self.loader, 'restart_client', return_value=True))
-        # Run the restart thread inline
         thread = self.enterContext(patch.object(self.loader.threading, 'Thread'))
         thread.side_effect = lambda target, **kwargs: SimpleNamespace(start=target)
 
@@ -372,7 +363,6 @@ class LoaderFallbackTests(unittest.TestCase):
         self.activate.assert_not_called()
 
     def test_another_active_loader_is_kept(self):
-        # An unreadable registry entry must not make Dalia take over an active loader
         self.status.return_value = self.loader.PenguStatus.ACTIVE
         self.loader.ensure_active_for_client()
         self.activate.assert_not_called()
@@ -407,7 +397,6 @@ class LoaderFallbackTests(unittest.TestCase):
         self.assertFalse(self.loader._restart_pending)
 
     def test_reopened_client_needs_no_restart(self):
-        # The client was closed and reopened: the new one loads the registered loader
         self.loader._restart_pending = frozenset({1234})
         self.ux_pids.return_value = frozenset({5678})
         self.loader.retry_deferred_restart()

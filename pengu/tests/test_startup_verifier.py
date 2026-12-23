@@ -67,7 +67,6 @@ class StartupVerifierTests(unittest.TestCase):
         self.warn.assert_not_called()
 
     def test_an_unclear_client_never_warns(self):
-        """Still starting, restarting for Pengu, in a game, ambiguous: sample_client returns None."""
         self.probe.return_value = None
         self.assertFalse(self.monitor.decide())
         self.warn.assert_not_called()
@@ -95,8 +94,6 @@ class StartupVerifierTests(unittest.TestCase):
 
 
 class StartupVerifierWaitTests(unittest.TestCase):
-    """The verifier waits once (an OS wait) and decides once: no polling."""
-
     def setUp(self):
         self.bridge = SimpleNamespace(
             plugin_ready_event=threading.Event(), client_seen_event=threading.Event(), connections=set(),

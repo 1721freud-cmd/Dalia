@@ -1,7 +1,3 @@
-"""The injection backend's choices: what it applies, when it refuses, when it restores.
-
-The game's files and processes are stand-ins: nothing here touches League.
-"""
 import tempfile
 import threading
 import unittest
@@ -16,7 +12,6 @@ from injection.wadalign.patch import PatchRecordLost
 
 
 def placed(skins=("1001",)):
-    """A PatchBuilder stand-in that placed *skins*."""
     builder = MagicMock(skins=list(skins))
     builder.patch.return_value = MagicMock(size=96, wads=[MagicMock()], skins=list(skins), prepared=False)
     return builder
@@ -44,14 +39,11 @@ class BackendCase(unittest.TestCase):
         self.backend.store = MagicMock()
         self.backend.store.applied.return_value = False
         self.backend.store.restore.return_value = True
-        # A build takes no time here: every ask reads the process list again
-        # (in a game, an answer serves for GAME_CHECK_EVERY_S)
         every = patch.object(backend_module, "GAME_CHECK_EVERY_S", 0.0)
         every.start()
         self.addCleanup(every.stop)
 
     def game_running(self, pids):
-        """The game's PIDs: a list, or a list per call (side effect), or None (no process list)."""
         kwargs = {"side_effect": pids} if callable(pids) else {"return_value": pids}
         p = patch.object(backend_module, "_game_pids", **kwargs)
         p.start()
@@ -79,7 +71,7 @@ class ApplyTests(BackendCase):
         self.game_running([])
         builder = self.builder(placed())
         self.assertTrue(self.backend.apply_mods(self.mods, ["1001"]))
-        self.assertEqual(builder.call_args.args[1], 11)  # the game's map
+        self.assertEqual(builder.call_args.args[1], 11)
         self.assertIsNone(builder.call_args.kwargs["cache_dir"])
         self.backend.store.apply.assert_called_once()
         self.assertIsNotNone(self.backend.last_injection_timing)
@@ -111,7 +103,7 @@ class ApplyTests(BackendCase):
         seen = []
         self.backend.store.apply.side_effect = lambda patch, **kw: seen.append(kw["cancelled"]())
         self.backend.apply_mods(self.mods, ["1001"])
-        self.assertEqual(seen, [True])  # the cancel check the write runs sees the game
+        self.assertEqual(seen, [True])
 
     def test_an_earlier_patch_is_taken_out_before_building(self):
         self.game_running([])
@@ -186,7 +178,7 @@ class RestoreTests(BackendCase):
         with patch.object(backend_module, "_wait_for_exit", side_effect=lambda p: waited.append(p) or True):
             self.backend.restore()
             self.backend._exit_watch.join(5)
-        self.assertEqual(waited, [[4242], [4242]])  # still running after the first wait: waited again
+        self.assertEqual(waited, [[4242], [4242]])
         self.backend.store.restore.assert_called_once()
 
     def test_a_game_that_cannot_be_waited_for_is_not_spun_on(self):
@@ -210,7 +202,7 @@ class RestoreTests(BackendCase):
         self.game_running([])
         self.backend.store.applied.return_value = True
         self.backend.store.restore.side_effect = PermissionError(13, "denied")
-        self.backend.restore()  # logged, the record stays for later
+        self.backend.restore()
 
     def test_nothing_to_restore_does_nothing(self):
         self.game_running([])
@@ -272,8 +264,6 @@ class StartupTests(BackendCase):
 
 
 class PrepareTests(BackendCase):
-    """The selection is built ahead; the threshold then only writes it."""
-
     def setUp(self):
         super().setUp()
         (self.root / "Game" / "DATA" / "FINAL").mkdir(parents=True)
@@ -283,10 +273,10 @@ class PrepareTests(BackendCase):
         builder = self.builder(placed())
         self.backend._prepare_now([self.mods / "1001", self.mods / "a folder mod", self.mods / "missing"])
         self.assertEqual(builder.call_count, 1)
-        self.backend.store.apply.assert_not_called()  # nothing written ahead
+        self.backend.store.apply.assert_not_called()
 
         self.assertTrue(self.backend.apply_mods(self.mods, ["1001"]))
-        self.assertEqual(builder.call_count, 1)  # not built again
+        self.assertEqual(builder.call_count, 1)
         written = self.backend.store.apply.call_args.args[0]
         self.assertIs(written, builder.return_value.patch.return_value)
         self.assertTrue(written.prepared)
@@ -304,12 +294,11 @@ class PrepareTests(BackendCase):
             z.writestr("WAD/Annie.wad.client", b"RW2")
 
     def test_a_mod_selected_too_late_leaves_the_game_what_was_ready(self):
-        """A build of seconds would end after the game started: with nothing"""
         self.second_mod()
         builder = self.builder(placed())
         self.backend._prepare_now([self.mods / "1001"])
         self.assertTrue(self.backend.apply_mods(self.mods, ["1001", "1002"]))
-        self.assertEqual(builder.call_count, 1)  # not built at the threshold
+        self.assertEqual(builder.call_count, 1)
         written = self.backend.store.apply.call_args.args[0]
         self.assertIs(written, builder.return_value.patch.return_value)
         self.assertEqual(written.skins, ["1001"])
@@ -320,7 +309,7 @@ class PrepareTests(BackendCase):
         builder = self.builder(both, alone)
         self.backend._prepare_now([self.mods / "1001", self.mods / "1002"])
         self.assertTrue(self.backend.apply_mods(self.mods, ["1001"]))
-        self.assertEqual(builder.call_count, 2)  # built for the selection as it is
+        self.assertEqual(builder.call_count, 2)
         self.assertIs(self.backend.store.apply.call_args.args[0], alone.patch.return_value)
 
     def test_the_biggest_ready_part_of_the_selection_is_written(self):
@@ -335,7 +324,7 @@ class PrepareTests(BackendCase):
         written = self.backend.store.apply.call_args.args[0]
         self.assertIs(written, two.patch.return_value)
         self.assertEqual(written.skins, ["1001", "1002"])
-        self.assertEqual(self.backend._ready_parts, [])  # nothing is kept for another game
+        self.assertEqual(self.backend._ready_parts, [])
 
     def test_a_ready_part_of_another_map_is_not_this_games(self):
         self.second_mod()
@@ -346,19 +335,12 @@ class PrepareTests(BackendCase):
         self.assertEqual(builder.call_count, 2)
 
     def first_meeting(self, fits, patches, placing_anew=None):
-        """Builders for a skin (1001) that has no placement kept around the
-        other selected mods, in the order a build ahead makes them: the
-        attempt from kept placements, which comes short; the skin alone; the
-        skin and the mods in *fits* beside it; the whole selection anew
-        (*placing_anew*(builder) is called as it places the skin).
-        *patches*: the skin's alone, the skin's and what fits, the whole selection's."""
         made = []
 
         def make(final_dir, map_id, **kwargs):
             b = MagicMock(cancelled=kwargs.get("cancelled"))
             b.is_champion_package.side_effect = lambda p: Path(p).name == "1001"
             b.add_base.side_effect = lambda packages: [True] * len(packages)
-            # The first builder only reads kept placements back
             b.add.side_effect = lambda package, anew=bool(made), last=len(made) == 3: (
                 placing_anew(b) if last and placing_anew else None, anew)[1]
             b.add_kept.side_effect = lambda p: Path(p).name in ("1001", *fits)
@@ -372,7 +354,6 @@ class PrepareTests(BackendCase):
                       patch.object(backend_module, "shared_game_index")]
 
     def test_the_skin_is_ready_before_a_selection_of_seconds_is_built(self):
-        """Whatever is selected next to the skin in the last seconds, the skin is ready"""
         self.second_mod()
         skin, floor, whole = placed(), placed(), placed(("1001", "1002"))
         made, patches = self.first_meeting((), (skin, floor, whole))
@@ -381,7 +362,6 @@ class PrepareTests(BackendCase):
             self.assertEqual(len(made), 4)
             self.assertEqual([p.patch for p in self.backend._ready_parts], [skin.patch.return_value])
             self.assertIs(self.backend._prepared.patch, whole.patch.return_value)
-            # The font is deselected at the last moment, another selected: only the skin is ready
             with zipfile.ZipFile(self.mods / "1003", "w") as z:
                 z.writestr("WAD/UI.wad.client", b"RW3")
             self.assertTrue(self.backend.apply_mods(self.mods, ["1001", "1003"]))
@@ -390,7 +370,6 @@ class PrepareTests(BackendCase):
         self.assertEqual(written.skins, ["1001"])
 
     def beside_the_skin(self):
-        """1003 fits beside the skin, 1002 does not: built ahead, the whole selection still is not"""
         self.second_mod()
         with zipfile.ZipFile(self.mods / "1003", "w") as z:
             z.writestr("WAD/UI.wad.client", b"RW3")
@@ -413,14 +392,13 @@ class PrepareTests(BackendCase):
     def test_one_of_them_deselected_at_the_last_moment_leaves_the_skin_ready(self):
         skin, _floor = self.beside_the_skin()
         builder = self.builder(placed())
-        self.assertTrue(self.backend.apply_mods(self.mods, ["1001", "1002"]))  # 1003 is not wanted any more
+        self.assertTrue(self.backend.apply_mods(self.mods, ["1001", "1002"]))
         builder.assert_not_called()
         written = self.backend.store.apply.call_args.args[0]
         self.assertIs(written, skin.patch.return_value)
         self.assertEqual(written.skins, ["1001"])
 
     def test_with_nothing_ready_the_threshold_writes_what_the_kept_placements_give(self):
-        """A build of seconds would end after the game started"""
         self.second_mod()
         made = []
 
@@ -428,7 +406,7 @@ class PrepareTests(BackendCase):
             b = MagicMock(skins=["1001"])
             b.is_champion_package.side_effect = lambda p: Path(p).name == "1001"
             b.add_base.side_effect = lambda packages: [True] * len(packages)
-            b.add.return_value = False  # the skin has no placement kept around 1002
+            b.add.return_value = False
             b.add_kept.side_effect = lambda p: Path(p).name == "1001"
             b.patch.return_value = placed().patch.return_value
             made.append(b)
@@ -436,7 +414,7 @@ class PrepareTests(BackendCase):
 
         with patch.object(backend_module, "PatchBuilder", side_effect=make):
             self.assertTrue(self.backend.apply_mods(self.mods, ["1001", "1002"]))
-        self.assertEqual(len(made), 2)  # read back twice, never built anew
+        self.assertEqual(len(made), 2)
         made[1].add.assert_not_called()
         written = self.backend.store.apply.call_args.args[0]
         self.assertIs(written, made[1].patch.return_value)
@@ -461,7 +439,6 @@ class PrepareTests(BackendCase):
         self.assertEqual(written.skins, ["1001"])
 
     def test_a_selection_placed_together_before_is_built_once(self):
-        """Its placements are read back: no floor is needed for a build of milliseconds"""
         self.second_mod()
         builder = self.builder(placed(("1001", "1002")))
         self.backend._prepare_now([self.mods / "1001", self.mods / "1002"])
@@ -497,10 +474,9 @@ class PrepareTests(BackendCase):
         worker.join(5)
 
     def test_a_newer_selection_stops_the_build_under_way(self):
-        """It would hold the game's files up to the threshold, for nothing."""
         self.backend._prepare_now = lambda packages: None
         self.addCleanup(self.stop_worker)
-        self.backend._preparing_key = (11, ((1, 2, 3),))  # another selection is being built
+        self.backend._preparing_key = (11, ((1, 2, 3),))
         self.backend.prepare(lambda: [self.mods / "1001"])
         self.assertTrue(self.backend._prepare_superseded.is_set())
 
@@ -512,7 +488,6 @@ class PrepareTests(BackendCase):
         self.assertFalse(self.backend._prepare_superseded.is_set())
 
     def test_a_mod_put_back_lets_the_build_under_way_go_on(self):
-        """Deselected, then selected again: the selection being built is the one wanted"""
         self.second_mod()
         self.backend._prepare_now = lambda packages: None
         self.addCleanup(self.stop_worker)
@@ -523,37 +498,32 @@ class PrepareTests(BackendCase):
         self.assertFalse(self.backend._prepare_superseded.is_set())
 
     def test_a_deselected_mod_lets_the_skin_being_placed_finish(self):
-        """Seconds of work that the smaller selection reads back: kept, not thrown away.
-        Another mod selected is another build: that one stops it at once."""
         self.second_mod()
         with zipfile.ZipFile(self.mods / "1003", "w") as z:
             z.writestr("WAD/UI.wad.client", b"RW3")
         seen = []
 
         def while_the_skin_is_placed_anew(builder):
-            self.backend.prepare(lambda: [self.mods / "1001"])  # 1002 is deselected
+            self.backend.prepare(lambda: [self.mods / "1001"])
             seen.append(builder.cancelled())
-            self.backend.prepare(lambda: [self.mods / "1001", self.mods / "1003"])  # another is selected
+            self.backend.prepare(lambda: [self.mods / "1001", self.mods / "1003"])
             seen.append(builder.cancelled())
 
         made, patches = self.first_meeting(
             (), (placed(), placed(), placed(("1001", "1002"))), while_the_skin_is_placed_anew)
-        self.backend._prepare_worker = MagicMock()  # prepare only notes the selection here
+        self.backend._prepare_worker = MagicMock()
         with patches[0], patches[1], patches[2], patches[3]:
             self.backend._prepare_now([self.mods / "1001", self.mods / "1002"])
         self.assertEqual(seen, [False, True])
-        self.assertIsNone(self.backend._prepared)  # no patch of a selection that is not wanted any more
+        self.assertIsNone(self.backend._prepared)
         made[3].patch.assert_not_called()
 
     def test_the_threshold_waits_for_a_build_that_only_reads_placements_back(self):
-        """A mod put back half a second before the game: its build of
-        milliseconds gives the whole selection, where a ready part lacks a mod.
-        One that places a package anew is not waited for."""
         self.second_mod()
         seen = []
 
         def while_the_skin_is_placed_anew(builder):
-            self.backend._prepare_hurry.set()  # the threshold, with a part ready
+            self.backend._prepare_hurry.set()
             seen.append(builder.cancelled())
 
         made, patches = self.first_meeting(
@@ -563,7 +533,6 @@ class PrepareTests(BackendCase):
         self.assertEqual(seen, [True])
         self.backend._prepare_hurry.clear()
 
-        # Reading back: the threshold's hurry does not call it off
         self.backend._prepared = None
         reading = self.builder(placed(("1001", "1002")))
         self.backend._prepare_hurry.set()
@@ -587,10 +556,10 @@ class PrepareTests(BackendCase):
 
     def test_a_build_ahead_is_called_off_by_a_newer_selection_only_while_it_runs(self):
         builder = self.builder(placed())
-        self.backend._prepare_superseded.set()  # left by a build that was replaced
+        self.backend._prepare_superseded.set()
         self.backend._prepare_now([self.mods / "1001"])
         called_off = builder.call_args.kwargs["cancelled"]
-        self.assertFalse(called_off())  # this one is the newer selection
+        self.assertFalse(called_off())
         self.backend._prepare_superseded.set()
         self.assertTrue(called_off())
 
@@ -608,9 +577,6 @@ class PrepareTests(BackendCase):
 
 
 class AddedModTests(BackendCase):
-    """A mod just added is placed alone, then with the mods selected for every
-    game: its first game only reads placements back."""
-
     def setUp(self):
         super().setUp()
         self.game_running([])
@@ -622,7 +588,7 @@ class AddedModTests(BackendCase):
             self.addCleanup(p.stop)
 
     def test_it_is_placed_around_the_selected_mods_on_the_map_played(self):
-        selected = lambda map_id: [self.mods / "font"]  # noqa: E731
+        selected = lambda map_id: [self.mods / "font"]
         self.backend._base_wanted = selected
         with patch.object(backend_module, "game_maps", return_value=[11, 12, 30]), \
                 patch.object(backend_module.threading, "Thread") as thread:
@@ -630,7 +596,7 @@ class AddedModTests(BackendCase):
             self.assertTrue(result.placed)
             args = self.place_around_selected.call_args.args
             self.assertEqual((args[1], args[2], args[4]), (self.package, selected, [11]))
-            thread.call_args.kwargs["target"]()  # the other maps, in the background
+            thread.call_args.kwargs["target"]()
         args = self.place_around_selected.call_args.args
         self.assertEqual((args[1], args[2], args[4]), (self.package, selected, [12, 30]))
 
@@ -668,7 +634,7 @@ class PlaceAroundSelectedTests(BackendCase):
         def make(final_dir, map_id, **kwargs):
             b = MagicMock(map_id=map_id)
             b.is_champion_package.side_effect = champion
-            b.add_base.return_value = [group_places]  # whether each of the group placed
+            b.add_base.return_value = [group_places]
             b.add.return_value = True
             made.append(b)
             return b
@@ -684,9 +650,9 @@ class PlaceAroundSelectedTests(BackendCase):
         around = [b for b in made if b.add.called]
         self.assertEqual([b.map_id for b in around], [11, 12])
         for b in around:
-            b.add_base.assert_called_once_with([self.font])  # the group, without the mod itself
+            b.add_base.assert_called_once_with([self.font])
             b.add.assert_called_once_with(self.skin)
-            b.patch.assert_called_once()  # the map's BIN as they all leave it
+            b.patch.assert_called_once()
 
     def test_only_the_maps_asked_for(self):
         made = self.builders()
@@ -705,9 +671,6 @@ class PlaceAroundSelectedTests(BackendCase):
 
 
 class WatchGameTests(BackendCase):
-    """The patch is taken out the moment the game process exits, whatever ends
-    it; never before a game that is still to load it."""
-
     def setUp(self):
         super().setUp()
         p = patch.object(backend_module, "_restore_after_exit")
@@ -726,7 +689,7 @@ class WatchGameTests(BackendCase):
         self.backend.watch_game()
         (call,) = self.watched()
         self.assertEqual(call.args[:2], (self.backend.store, [4242]))
-        self.backend.store.restore.assert_not_called()  # not while it runs
+        self.backend.store.restore.assert_not_called()
 
     def test_nothing_is_taken_out_before_the_game_has_started(self):
         self.game_running([])
@@ -751,9 +714,6 @@ class WatchGameTests(BackendCase):
 
 
 class NeedsRefreshTests(BackendCase):
-    """Nothing is prepared at startup: a stored mod whose kept placement is not
-    for this game version is told as needing a refresh, which the user asks for."""
-
     def setUp(self):
         super().setUp()
         (self.root / "Game" / "DATA" / "FINAL").mkdir(parents=True)
@@ -801,10 +761,6 @@ class NeedsRefreshTests(BackendCase):
 
 
 class LeftoverGameTests(BackendCase):
-    """A game whose process never exited (stuck in the background) is not the
-    next game: Dalia used to refuse every later injection as if the game had
-    already started, and kept the first game's patch applied (issue #615)."""
-
     OLD = (4242, 100.0)
 
     def setUp(self):
@@ -824,7 +780,6 @@ class LeftoverGameTests(BackendCase):
             if target.endswith("_restore_after_exit"):
                 self.after_exit = mock
         (self.root / "Game" / "DATA" / "FINAL").mkdir(parents=True)
-        # Game 1 ran with a patch: Dalia watches its process
         self.backend.store.applied.return_value = True
         self.backend.watch_game()
         self.backend._exit_watch.join(5)
@@ -834,7 +789,7 @@ class LeftoverGameTests(BackendCase):
         with self.assertLogs("tracer", level="WARNING") as logs:
             self.assertTrue(self.backend.apply_mods(self.mods, ["1001"]))
         self.assertIn("A game from earlier still runs in the background (PID 4242)", "\n".join(logs.output))
-        self.backend.store.restore.assert_called()  # the first game's patch, taken out
+        self.backend.store.restore.assert_called()
         self.backend.store.apply.assert_called_once_with(builder.return_value.patch.return_value,
                                                          lock_timeout=5.0, cancelled=ANY)
         self.assertNotIn("INJECTION_GAME_RUNNING", self.codes())
@@ -847,7 +802,7 @@ class LeftoverGameTests(BackendCase):
         self.assertIn("INJECTION_GAME_RUNNING", self.codes())
 
     def test_a_pid_windows_gave_again_is_a_new_game(self):
-        self.started[4242] = 300.0  # the old one exited, a new process got its PID
+        self.started[4242] = 300.0
         self.builder(placed())
         self.assertFalse(self.backend.apply_mods(self.mods, ["1001"]))
         self.assertIn("INJECTION_GAME_RUNNING", self.codes())
@@ -857,7 +812,7 @@ class LeftoverGameTests(BackendCase):
         self.started[5151] = 200.0
         release = threading.Event()
         self.after_exit.side_effect = lambda *a: release.wait(5)
-        self.backend.watch_game()  # the watch of game 1 waits for 4242 forever
+        self.backend.watch_game()
         release.set()
         self.backend._exit_watch.join(5)
         last = self.after_exit.call_args
@@ -877,7 +832,7 @@ class LeftoverGameTests(BackendCase):
         builder = self.builder(placed())
         self.backend._prepare_now([self.mods / "1001"])
         self.backend.store.restore.assert_called_once()
-        self.assertEqual(builder.call_count, 1)  # built ahead from the game's own files
+        self.assertEqual(builder.call_count, 1)
 
     def test_files_the_leftover_holds_are_reported_as_its(self):
         self.backend.store.restore.side_effect = backend_module.WadLocked("Map11.wad.client is in use")
@@ -888,16 +843,13 @@ class LeftoverGameTests(BackendCase):
     def test_a_game_that_exited_is_forgotten(self):
         self.processes = [(7, "explorer.exe")]
         self.assertEqual(self.backend.leftover_games(), frozenset())
-        self.processes.append((4242, "League of Legends.exe"))  # its PID again, for a new game
+        self.processes.append((4242, "League of Legends.exe"))
         self.started[4242] = 400.0
         self.assertEqual(self.backend.leftover_games(), frozenset())
         self.assertEqual(self.backend._games_seen, set())
 
 
 class GameCheckTests(unittest.TestCase):
-    """One injection asks whether the game runs before each WAD: the process
-    list is not read again for each."""
-
     def asks(self, answers):
         p = patch.object(backend_module, "_game_pids", side_effect=answers)
         mock = p.start()
@@ -935,8 +887,6 @@ if __name__ == "__main__":
 
 
 class SelectionTests(unittest.TestCase):
-    """What the manager builds ahead: the selected skin, then the selected mods."""
-
     def manager(self, **state):
         from injection.core.manager import InjectionManager
         from state.core.shared_state import SharedState
@@ -953,7 +903,6 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(manager._selection_packages(), [Path("skins/1/1001/1001.fantome")])
 
     def test_a_custom_skin_goes_before_the_skin_it_is_put_on(self):
-        """As in the injection: the files both change are the custom skin's"""
         from injection.mods.mod_source import DaliaFile
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -965,7 +914,7 @@ class SelectionTests(unittest.TestCase):
             shared.selected_font_mod = {"source": DaliaFile(font, "font")}
             self.assertEqual(manager._selection_packages(),
                              [custom, Path("skins/1/1001/1001.fantome"), font])
-            shared.last_hovered_skin_id = 1000  # the default skin: no carrier
+            shared.last_hovered_skin_id = 1000
             self.assertEqual(manager._selection_packages(), [custom, font])
 
     def test_nothing_is_built_before_champ_select(self):
@@ -981,6 +930,6 @@ class SelectionTests(unittest.TestCase):
     def test_a_new_selection_wakes_the_build(self):
         manager, shared = self.manager(phase="ChampSelect")
         shared.last_hovered_skin_id = 1001
-        shared.last_hovered_skin_id = 1001  # unchanged: no new build
-        shared.phase = "InProgress"  # not a selection
+        shared.last_hovered_skin_id = 1001
+        shared.phase = "InProgress"
         manager.injector.backend.prepare.assert_called_once()

@@ -1,4 +1,3 @@
-"""Typed reading and writing of BIN objects (injection.wadalign.bintree)."""
 import struct
 import unittest
 
@@ -9,7 +8,6 @@ from injection.wadalign.bintree import (
 
 
 def every_kind() -> BinObject:
-    """An object holding a value of every kind, nested ones included."""
     inner = Struct(fnv1a("Inner"), [Field(fnv1a("n"), scalar(U32, 7)), Field(fnv1a("h"), scalar(HASH, 0xABCDEF12))])
     return BinObject(fnv1a("Objects/One"), fnv1a("Outer"), [
         Field(fnv1a("b"), scalar(1, True)),
@@ -42,7 +40,7 @@ class RoundTripTests(unittest.TestCase):
         self.assertEqual(encode_object(obj), blob)
 
     def test_float_bits_are_kept(self):
-        nan = struct.pack("<I", 0x7FC00001)  # a NaN with a payload
+        nan = struct.pack("<I", 0x7FC00001)
         obj = BinObject(1, 2, [Field(3, Value(F32, nan))])
         self.assertEqual(decode_object(2, encode_object(obj)).fields[0].value.data, nan)
 
@@ -60,8 +58,6 @@ class RoundTripTests(unittest.TestCase):
 
 
 class HashWidthTests(unittest.TestCase):
-    """Since patch 26.21 a hash may be stored in 8 bytes; the file does not say which."""
-
     def test_an_8_byte_hash_field_is_found_by_the_sizes(self):
         wide = Value(HASH, (0x1122334455667788).to_bytes(8, "little"))
         obj = BinObject(1, 2, [
@@ -78,7 +74,7 @@ class HashWidthTests(unittest.TestCase):
         obj = BinObject(1, 2, [
             Field(3, Value(LIST, (HASH, wide))),
             Field(4, Value(MAP, (HASH, STRING, [(wide[0], scalar(STRING, "x"))]))),
-            Field(5, scalar(HASH, 9)),  # a 4-byte one beside them
+            Field(5, scalar(HASH, 9)),
         ])
         blob = encode_object(obj)
         self.assertEqual(decode_object(2, blob), obj)
@@ -111,7 +107,6 @@ class ConcurrentRewriteTests(unittest.TestCase):
             futures = [pool.submit(bintree.rewrite_paths, source, replacements, {}, [source.index(key)])
                        for key in replacements]
             self.assertEqual([f.result() for f in futures], [blob("new-left", "right"), blob("left", "new-right")])
-
 
 
 if __name__ == "__main__":

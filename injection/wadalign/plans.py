@@ -1,18 +1,3 @@
-"""Each package's placement, kept: what it writes and the slots it takes.
-
-Placing a big custom skin takes seconds (hundreds of files to host and BINs
-to repoint); placing it again gives the same bytes. A plan is that result: the
-aligned chunks a package writes, and the borrowed slots and game files it
-takes. A build reuses it when none of those were taken by an earlier package
-of the same build. A plan is valid for the game version it was made on, and
-while every slot it writes is the slot it was made on: a small patch between
-two versions, which changes a few files of a WAD, leaves the plans that write
-none of them as they are (PlanCache._fits).
-
-Plans live in memory, and on disk when given a folder, so the first build of
-a package can happen long before the game: when the mod is added, or at
-startup (PatchStore still checks every slot against the game before writing).
-"""
 from __future__ import annotations
 
 import hashlib
@@ -36,12 +21,10 @@ _DISK_LIMIT = 2 * 1024 * 1024 * 1024
 
 @dataclass
 class Plan:
-    chunks: List[Tuple[str, dict, bytes]]  # (game WAD, slot, aligned chunk)
-    used_pool: Set[int]  # borrowed Global slots (path hashes)
-    used_slots: Set[Tuple[str, int]]  # (WAD key, path hash) of the game files it replaces
-    tables: Dict[str, str]  # game WAD -> its table's id when planned
-    # A group's (PatchBuilder.add_base): which of its packages were placed, and
-    # the map's BIN as they leave it (attachment), for the packages after them
+    chunks: List[Tuple[str, dict, bytes]]
+    used_pool: Set[int]
+    used_slots: Set[Tuple[str, int]]
+    tables: Dict[str, str]
     meta: Dict[str, object] = field(default_factory=dict)
     attachment: bytes = b""
 
@@ -50,18 +33,8 @@ class Plan:
         return sum(len(c) for _w, _s, c in self.chunks) + len(self.attachment)
 
 
-# The placement rules' version: a change to how packages are placed gives every
-# package a new key, so no placement made by the older rules is used again
 RULES = 12
-# The skin rules' own version, for Dalia's skin packages (named by their skin
-# or chroma ID): their placements alone are made again when it changes. 2:
-# version 1.6.2 placed some of them by the general mod rules (Viego, Jinx...). 3:
-# a sub-character's BIN goes in the map's copy of it too (Malzahar's Voidling)
 SKIN_RULES = 3
-# The rules' version for packages with files in the interface's WADs
-# (mods.has_interface_wads): their placements alone are made again when it
-# changes. 1: an interface BIN is no longer put in borrowed slots in parts (a
-# cursor or health bars mod placed that way crashed the game)
 UI_RULES = 1
 
 
@@ -69,9 +42,6 @@ _VERSIONS: Dict[str, Tuple[int, str]] = {}
 
 
 def game_version(final_dir: Path) -> str:
-    """The version of the game whose files these are ("16.24"), as the game
-    states it next to its DATA folder; "" when it cannot be read. The small
-    patches between two versions keep it."""
     path = Path(final_dir).parent.parent / "content-metadata.json"
     try:
         stamp = path.stat().st_mtime_ns
@@ -91,9 +61,6 @@ def _wad_key(wad: str) -> str:
 
 
 def package_key(path: Path, map_id: Optional[int]) -> Optional[str]:
-    """The key of a package's plans: the file (its size and time: the
-    injection's link to a stored file shares both, under another name), the
-    map and the placement rules."""
     try:
         st = os.stat(path)
     except OSError:
@@ -108,45 +75,28 @@ def package_key(path: Path, map_id: Optional[int]) -> Optional[str]:
     return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:24]
 
 
-# How many more placements a package keeps than its own: those made around
-# other packages, per state of the map's BIN
 VARIANTS = 4
 
 
 def variant_keys(key: str, tag: str) -> List[str]:
-    """The keys of a package's other placements than its own (*key*), made
-    from the state *tag* of the map's BIN ("" for the game's own): around
-    other packages, or editing the map's BIN. Each is used whenever its slots
-    are free."""
     return [hashlib.sha1(f"{key}#{tag}#{n}".encode()).hexdigest()[:24] for n in range(VARIANTS)]
 
 
 def package_keys(path: Path, map_id: Optional[int]) -> List[str]:
-    """The keys a package's plan is kept under: for this map, then for any map.
-    A placement the map played no part in (a custom skin's: its champion's
-    WADs, Global, the fonts) is the same on every map and kept for them all;
-    one that used the map (a file of its WADs, a slot it lends) is kept for
-    that map only. Without it, the first game on another map placed every
-    package again, in a champion select too short for it."""
     keys = [package_key(path, map_id), package_key(path, None)]
     return list(dict.fromkeys(k for k in keys if k))
 
 
 class PlanCache:
-    """Plans by package key, in memory and in *folder* (None: memory only)."""
-
     def __init__(self, folder: Optional[Path], final_dir: Path):
         self.folder = Path(folder) if folder else None
         self.final_dir = Path(final_dir)
         self._memory: "OrderedDict[str, Plan]" = OrderedDict()
         self._lock = threading.Lock()
-        self._slot_maps: Dict[Tuple[str, str], Tuple[dict, dict]] = {}  # of the WADs updated since a plan was made
+        self._slot_maps: Dict[Tuple[str, str], Tuple[dict, dict]] = {}
 
-    # -- reading
 
     def get(self, key: str, table_id: Callable[[str], str]) -> Optional[Plan]:
-        """The plan of *key*, if it still fits the game's files (_fits): its
-        slots as they are now, where a small patch moved them."""
         with self._lock:
             plan = self._memory.get(key)
             if plan is not None:
@@ -161,7 +111,6 @@ class PlanCache:
                 self.drop(key)
                 return None
             if any(table_id(wad) != tid for wad, tid in plan.tables.items()):
-                # A WAD was updated around its slots: they are read from its table of now
                 plan = Plan([(w, now.get((_wad_key(w), s["off"]), s), c) for w, s, c in plan.chunks],
                             plan.used_pool, plan.used_slots, {w: table_id(w) for w in plan.tables},
                             plan.meta, plan.attachment)
@@ -172,16 +121,6 @@ class PlanCache:
 
     def _fits(self, tables: Dict[str, str], slots: List[Tuple[str, dict]], meta: Dict[str, object],
               table_id: Callable[[str], str]) -> Optional[Dict[Tuple[str, int], dict]]:
-        """Whether a plan still fits the game's files: None when it does not,
-        else the slots a patch moved ({(WAD, the offset it had): the slot now}).
-
-        It fits the game version it was made on. Within a version (the small
-        patches the game gets between two), a WAD whose table changed leaves
-        the plan as it is when every slot the plan writes there is still the
-        slot it was made on: the same bytes of the game (its checksum and
-        sizes), at its place or moved. The game changed other files, which the
-        plan does not write. A plan that keeps the map's BIN as it leaves it
-        was made from the game's BIN: not after the map's WAD changed."""
         made_on, version = (meta or {}).get("game"), game_version(self.final_dir)
         if made_on and version and made_on != version:
             return None
@@ -202,8 +141,6 @@ class PlanCache:
         return moved
 
     def _slot_now(self, wad: str, table: str, slot: dict) -> Optional[dict]:
-        """The slot of *wad*'s table of now that is the slot a plan was made
-        on, or None: the same bytes, that no other file shares."""
         from .wad import cached_toc
 
         key = (_wad_key(wad), table)
@@ -223,7 +160,7 @@ class PlanCache:
         content = (slot["ck"], slot["csz"], slot["usz"], slot["type"])
         same = maps[1].get(content, [])
         if len(same) != 1 or bool(same[0].get("dup")) != bool(slot.get("dup")):
-            return None  # changed, gone, or bytes two files share now: not written
+            return None
         if len(maps[0].get(same[0]["off"], [])) != 1:
             return None
         return same[0]
@@ -256,7 +193,6 @@ class PlanCache:
             log.debug(f"[WADALIGN] Unreadable plan {path.name}: {e}")
             return None
 
-    # -- writing
 
     def put(self, key: str, plan: Plan) -> None:
         version = game_version(self.final_dir)
@@ -294,8 +230,6 @@ class PlanCache:
             log.debug(f"[WADALIGN] Could not save a plan: {e}")
 
     def oldest(self, keys: List[str]) -> str:
-        """Of *keys*, the one whose placement was kept the longest ago (the
-        first when none is on disk): the one a new placement replaces."""
         def age(key: str) -> float:
             try:
                 return (self.folder / f"{key}.plan").stat().st_mtime if self.folder is not None else 0.0
@@ -330,9 +264,6 @@ class PlanCache:
             old.unlink(missing_ok=True)
 
     def mark_done(self, key: str, tables: Dict[str, str]) -> None:
-        """Records that *key* was placed on this game version without a plan to
-        keep (it edits the map's BIN, or nothing of it can be placed): it is not
-        tried again before the game updates. Builds never read it."""
         if self.folder is None:
             return
         try:
@@ -344,9 +275,6 @@ class PlanCache:
             log.debug(f"[WADALIGN] Could not record a placement: {e}")
 
     def is_current(self, key: str, table_id: Callable[[str], str]) -> bool:
-        """Whether *key* has a plan that still fits the game's files (_fits),
-        or was placed on them with nothing to keep (only the files' headers
-        are read)."""
         with self._lock:
             plan = self._memory.get(key)
         try:
@@ -355,7 +283,6 @@ class PlanCache:
             if self.folder is None:
                 return False
             if not (self.folder / f"{key}.plan").is_file():
-                # Nothing kept, so no slot to go by: the WADs it was tried on, as they were
                 done = json.loads((self.folder / f"{key}.done").read_text(encoding="utf-8"))
                 tables = done["tables"] if isinstance(done.get("tables"), dict) else done
                 version = game_version(self.final_dir)
@@ -380,7 +307,6 @@ class PlanCache:
         return os.path.abspath(self.final_dir / rel)
 
 
-# One cache per game folder and plan folder, for the session
 _CACHES: Dict[Tuple[str, str], PlanCache] = {}
 _CACHES_LOCK = threading.Lock()
 

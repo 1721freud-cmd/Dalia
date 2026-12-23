@@ -8,8 +8,6 @@ import main as dalia_main
 
 
 class _RunNow:
-    """Stand-in for create_daemon_thread that runs the target on start()"""
-
     def __init__(self, target, name=None):
         self.target = target
 
@@ -19,9 +17,6 @@ class _RunNow:
 
 @unittest.skipUnless(sys.platform == 'win32', 'the warning is a Windows dialog')
 class PenguActivationWarningTests(unittest.TestCase):
-    """A failed Pengu activation used to be only a log line: Dalia was simply
-    missing from the client and the user had no idea why"""
-
     def test_the_user_is_told_and_the_issue_is_recorded(self):
         with (
             patch.object(dalia_main, 'create_daemon_thread', _RunNow),
@@ -43,8 +38,6 @@ class PenguActivationWarningTests(unittest.TestCase):
             dalia_main._warn_pengu_activation_failed()
 
     def test_a_failed_activation_warns_at_once_not_as_an_injection_failure(self):
-        """#350 first replaced this warning with a log line, leaving the user to the
-        startup verifier's check a minute later"""
         path = Path('C:/League').resolve()
         config = Mock()
         config.load_league_path.return_value = path
@@ -65,8 +58,6 @@ class PenguActivationWarningTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == 'win32', 'the warning is a Windows dialog')
 class PenguInjectionWarningTests(unittest.TestCase):
-    """The startup verifier's verdict: activated, but not loaded into the client."""
-
     def test_the_user_is_told_where_to_send_the_report(self):
         with (
             patch.object(dalia_main, 'report_issue') as report_issue,

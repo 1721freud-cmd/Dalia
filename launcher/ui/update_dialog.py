@@ -1,8 +1,3 @@
-"""
-Update Dialog
-Win32 dialog window for showing update progress
-"""
-
 from __future__ import annotations
 
 import os
@@ -38,8 +33,6 @@ updater_log = get_named_logger("updater", prefix="log_updater")
 
 
 class UpdateDialog(Win32Window):
-    """Win32 dialog window for showing update progress"""
-    
     STATUS_ID = 1001
     DETAIL_ID = 1002
     PROGRESS_ID = 1003
@@ -230,7 +223,7 @@ class UpdateDialog(Win32Window):
             png_candidate = get_asset_path("tray_ready.png")
             if png_candidate.exists():
                 png_path = png_candidate
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             updater_log.warning(f"Failed to resolve tray_ready.png icon: {exc}")
 
         if png_path is not None and Image is not None:
@@ -246,14 +239,14 @@ class UpdateDialog(Win32Window):
                     )
                 self._icon_temp_path = tmp_path
                 return tmp_path
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 updater_log.warning(f"Failed to convert tray_ready.png to .ico: {exc}")
 
         try:
             ico_candidate = get_asset_path("icon.ico")
             if ico_candidate.exists():
                 return str(ico_candidate)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             updater_log.warning(f"Failed to resolve icon.ico asset: {exc}")
 
         return None
@@ -318,4 +311,3 @@ class UpdateDialog(Win32Window):
         user32.InvalidateRect(self.detail_hwnd, None, True)
         user32.SetWindowTextW(self.status_hwnd, self._transfer_text or "")
         user32.InvalidateRect(self.status_hwnd, None, True)
-

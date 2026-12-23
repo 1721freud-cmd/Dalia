@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Message Broadcaster
-Handles broadcasting messages to WebSocket clients
-"""
-
 import asyncio
 import json
 import logging
@@ -15,39 +8,28 @@ from utils.core.utilities import get_champion_id_from_skin_id, is_chroma_id
 
 log = logging.getLogger(__name__)
 
-# Special skin IDs that have chromas
 SPECIAL_BASE_SKIN_IDS = {
-    99007,  # Elementalist Lux
-    145070,  # Risen Legend Kai'Sa
-    103085,  # Risen Legend Ahri
+    99007,
+    145070,
+    103085,
 }
 SPECIAL_CHROMA_SKIN_IDS = {
-    145071,  # Immortalized Legend Kai'Sa
-    100001,  # Kai'Sa HOL chroma
-    103086,  # Immortalized Legend Ahri
-    103087,  # Form 2 Ahri
-    88888,  # Ahri HOL chroma
+    145071,
+    100001,
+    103086,
+    103087,
+    88888,
 }
 
 
 class Broadcaster:
-    """Broadcasts messages to WebSocket clients"""
-    
     def __init__(self, websocket_server, shared_state, skin_mapping, skin_scraper=None):
-        """Initialize broadcaster
-        
-        Args:
-            websocket_server: WebSocket server instance
-            shared_state: Shared application state
-            skin_scraper: LCU skin scraper instance
-        """
         self.websocket_server = websocket_server
         self.shared_state = shared_state
         self.skin_scraper = skin_scraper
         self.skin_mapping = skin_mapping;
     
     def broadcast_skin_state(self, skin_name: str, skin_id: Optional[int]) -> None:
-        """Broadcast skin state to clients"""
         if not self.websocket_server.loop or not self.websocket_server.connections:
             return
         
@@ -74,11 +56,9 @@ class Broadcaster:
         self._send_message(json.dumps(payload))
     
     def broadcast_chroma_state(self) -> None:
-        """Broadcast current chroma selection state to JavaScript"""
         if not self.websocket_server.loop or not self.websocket_server.connections:
             return
         
-        # Get chroma state from ChromaPanelManager
         from ui.chroma.panel import get_chroma_panel
         panel = get_chroma_panel(state=self.shared_state)
         
@@ -112,7 +92,6 @@ class Broadcaster:
         self._send_message(json.dumps(payload))
     
     def broadcast_historic_state(self) -> None:
-        """Broadcast current historic mode state to JavaScript"""
         if not self.websocket_server.loop or not self.websocket_server.connections:
             return
         
@@ -125,15 +104,10 @@ class Broadcaster:
             if historic_entry_available and locked_champ_id is not None
             else None
         )
-        # Handle chroma IDs - they're not in the skin mapping, need to get from chroma cache
         skin_name = None
         if historic_skin_id is not None:
-            # Check if this is a custom mod path
             from utils.core.historic import is_custom_mod_path
             if is_custom_mod_path(historic_skin_id):
-                # Custom mod popups are handled by the custom-mod-state broadcast
-                # (which goes through DALIA-CustomWheel's skin-matching logic).
-                # Don't show a popup here — it would bypass the skin check.
                 try:
                     from pathlib import Path
                     from injection.mods.storage import ModStorageService
@@ -154,22 +128,18 @@ class Broadcaster:
                     log.debug(f"[SkinMonitor] Could not resolve the Historic custom mod name: {e}")
                     skin_name = None
             else:
-                # Check if this is a chroma ID
                 chroma_id_map = None
                 if self.skin_scraper and self.skin_scraper.cache:
                     chroma_id_map = getattr(self.skin_scraper.cache, "chroma_id_map", None)
                 
                 if is_chroma_id(historic_skin_id, chroma_id_map):
-                    # It's a chroma - get chroma name from cache
                     if chroma_id_map and historic_skin_id in chroma_id_map:
                         chroma_info = chroma_id_map[historic_skin_id]
                         chroma_name = chroma_info.get('name', '')
                         skin_name = chroma_name if chroma_name else None
                     else:
-                        # Chroma ID detected but not in cache - fallback to skin mapping
                         skin_name = self.skin_mapping.find_skin_name_by_skin_id(historic_skin_id)
                 else:
-                    # Not a chroma - use regular skin mapping lookup
                     skin_name = self.skin_mapping.find_skin_name_by_skin_id(historic_skin_id)
         
         payload = {
@@ -192,7 +162,6 @@ class Broadcaster:
         self._send_message(json.dumps(payload))
     
     def broadcast_custom_mod_state(self) -> None:
-        """Broadcast current custom mod selection state to JavaScript"""
         if not self.websocket_server.loop or not self.websocket_server.connections:
             return
 
@@ -234,7 +203,6 @@ class Broadcaster:
         self._send_message(json.dumps(payload))
 
     def broadcast_phase_change(self, phase: str) -> None:
-        """Broadcast phase change to JavaScript plugins"""
         if not self.websocket_server.loop or not self.websocket_server.connections:
             return
         
@@ -262,7 +230,6 @@ class Broadcaster:
         self._send_message(json.dumps(payload))
     
     def broadcast_champion_locked(self, locked: bool) -> None:
-        """Broadcast champion lock state to JavaScript plugins"""
         if not self.websocket_server.loop or not self.websocket_server.connections:
             return
         
@@ -280,7 +247,6 @@ class Broadcaster:
         self._send_message(json.dumps(payload))
     
     def broadcast_random_mode_state(self) -> None:
-        """Broadcast random mode state to JavaScript plugins"""
         if not self.websocket_server.loop or not self.websocket_server.connections:
             return
         
@@ -306,7 +272,6 @@ class Broadcaster:
         self._send_message(json.dumps(payload))
 
     def broadcast_skip_base_skin(self) -> None:
-        """Broadcast skip base skin to JavaScript plugins"""
         if not self.websocket_server.loop or not self.websocket_server.connections:
             return
 
@@ -321,19 +286,12 @@ class Broadcaster:
         self._send_message(json.dumps(payload))
     
     def broadcast_language_changed(self) -> None:
-        """Tell the plugins to load the texts of Dalia's new menu language (DALIA-I18n)"""
         self._send_message(json.dumps({"type": "language-changed"}))
 
     def broadcast_raw(self, message: str) -> None:
-        """Broadcast a raw message string to all clients
-
-        Args:
-            message: JSON string to broadcast
-        """
         self._send_message(message)
 
     def _send_message(self, message: str) -> None:
-        """Send message to all connected clients"""
         try:
             running_loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -347,7 +305,6 @@ class Broadcaster:
             )
     
     def _skin_has_chromas(self, skin_id: Optional[int]) -> bool:
-        """Check if skin has chromas"""
         if skin_id is None:
             return False
         
@@ -379,4 +336,3 @@ class Broadcaster:
                 return False
         
         return False
-

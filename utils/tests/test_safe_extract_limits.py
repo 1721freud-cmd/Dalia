@@ -16,9 +16,6 @@ def make_zip(path, files):
 
 
 class ExtractionLimitTests(unittest.TestCase):
-    """Custom mods come from anywhere: a zip bomb used to fill the disk while
-    it was being unpacked for an injection"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)

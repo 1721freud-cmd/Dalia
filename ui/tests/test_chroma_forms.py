@@ -18,21 +18,15 @@ def make_selector(champion_id, chroma_id_map=None):
 
 
 def pick(selector, chroma_id):
-    """Same calls as the chroma-selection message from the wheel"""
     selector._on_chroma_selected(chroma_id, str(chroma_id))
     selector.panel._on_chroma_selected_wrapper(chroma_id, str(chroma_id))
 
 
 def show(selector, skin_id, champion_id):
-    """What the main loop does when last_hovered_skin_id changes"""
     selector.show_button_for_skin(skin_id, f"Skin {skin_id}", None, champion_id)
 
 
 class FormSwitchTests(unittest.TestCase):
-    """Once a form was picked the panel is shown for that form, and picking
-    another form used to be ignored: the wheel showed the new form but the
-    old one was injected"""
-
     CASES = [
         ("Elementalist Lux", 99, 99007, 99991, 99992),
         ("Sahn Uzal Mordekaiser", 82, 82054, 82998, 82999),
@@ -60,10 +54,6 @@ class FormSwitchTests(unittest.TestCase):
 
 
 class FormPanelStateTests(unittest.TestCase):
-    """Viego forms and HOL tiers are not in the LCU chroma map, so showing
-    the panel for the picked one used to reset it and tell the wheel that
-    nothing was selected"""
-
     CASES = [
         ("Viego", 234, 234043, 234994),
         ("Risen Legend Kai'Sa", 145, 145070, 145071),

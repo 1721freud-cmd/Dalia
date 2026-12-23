@@ -1,14 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Issue Reporter
-
-Writes a small, human-friendly diagnostics file that summarizes important
-errors and "non-error failure reasons" (e.g., timeouts, settings mismatches).
-
-File: %LOCALAPPDATA%\\Rose\\dalia_diagnostics.txt
-"""
-
 from __future__ import annotations
 
 import re
@@ -24,44 +13,30 @@ from utils.core.paths import get_user_data_dir
 log = get_logger()
 
 _LOCK = threading.Lock()
-_LAST: Dict[str, float] = {}  # naive dedupe: key -> last timestamp
+_LAST: Dict[str, float] = {}
 
-# Keep dalia_diagnostics.txt focused on actionable tuning problems and critical
-# resource failures that commonly confuse users. Everything else should go to
-# the normal logs.
 _ALLOWED_CODES = {
-    'BASE_SKIN_FORCE_SLOW',   # Suggest increasing Injection Threshold
-    'BASE_SKIN_VERIFY_FAILED',  # Base skin verification mismatch (often causes skin not to show)
-    'GAME_FILES_NEED_REPAIR',  # The game's files could not be restored after a game: repair League
-    'INJECTION_FILES_LOCKED',  # A game file was held by another program (antivirus) when the skin was written
-    'INJECTION_GAME_RUNNING',  # The game had started before the skin was written
-    'INJECTION_OLD_GAME_RUNNING',  # A game that never exited still holds the game's files
-    'PENGU_ACTIVATION_FAILED',  # Pengu Loader could not be activated: Dalia is missing from the client
-    'PENGU_INJECTION_FAILED',   # Pengu Loader was activated, but its DLL is not in the League client
+    'BASE_SKIN_FORCE_SLOW',
+    'BASE_SKIN_VERIFY_FAILED',
+    'GAME_FILES_NEED_REPAIR',
+    'INJECTION_FILES_LOCKED',
+    'INJECTION_GAME_RUNNING',
+    'INJECTION_OLD_GAME_RUNNING',
+    'PENGU_ACTIVATION_FAILED',
+    'PENGU_INJECTION_FAILED',
 }
 
-# Reports about how the PC is set up, which Dalia checks again as it starts
-# (Pengu Loader's activation): an earlier session's copy would only repeat or
-# contradict this session's
 _SETUP_CODES = {
     'PENGU_ACTIVATION_FAILED',
     'PENGU_INJECTION_FAILED',
 }
 
-# An earlier session's other reports stay this long
 EARLIER_REPORTS_KEPT_S = 7 * 24 * 3600
 
-# When this Dalia started (start_session), shown in Troubleshooting
 SESSION_START = time.time()
 
-# Which run of Dalia wrote a report: its stamp carries it, so this session's
-# reports are told from earlier ones whatever the clock did between them
-# (a daylight saving change, a clock set right after a boot)
 SESSION_ID = secrets.token_hex(4)
 
-# "2026-11-08 14:02:31 [INJECTION_GAME_RUNNING] #3f9a0c21": time, code and session. Reports
-# from before the session was stamped hold no "#..."; older ones hold
-# "Nov 08 14:02" (no year, no code)
 _STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 _STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?: \[([A-Za-z0-9_]+)\])?(?: #([0-9a-f]+))?$")
 _OLD_STAMP = re.compile(r"^([A-Za-z]{3}) (\d{1,2}) (\d{1,2}):(\d{2})$")
@@ -69,18 +44,12 @@ _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
 
 
 class Stamp(NamedTuple):
-    """A report's stamp (parse_stamp)."""
-
     when: Optional[float]
     code: str
     session: str
 
 
 def parse_stamp(stamp: str, now: Optional[float] = None) -> Stamp:
-    """The time, code and session of a report's stamp, the part before " | ".
-    The time is None when the stamp can't be read; the code is empty for older
-    reports, the session for reports from before stamps held it. An older
-    report has no year: it gets the latest one that is not in the future."""
     stamp = (stamp or "").strip()
     try:
         m = _STAMP.match(stamp)
@@ -95,7 +64,7 @@ def parse_stamp(stamp: str, now: Optional[float] = None) -> Stamp:
             for year in (current.year, current.year - 1):
                 try:
                     when = datetime(year, month, day, hour, minute)
-                except ValueError:  # Feb 29 of a year without it
+                except ValueError:
                     continue
                 if when <= current:
                     return Stamp(when.timestamp(), "", "")
@@ -105,14 +74,10 @@ def parse_stamp(stamp: str, now: Optional[float] = None) -> Stamp:
 
 
 def in_this_session(stamp: Stamp) -> bool:
-    """Whether a report (parse_stamp) is this session's: written by this run of Dalia."""
     return stamp.session == SESSION_ID
 
 
 def start_session() -> None:
-    """Start a new session (its id stamps the reports from here on), and drop
-    the earlier sessions' setup reports Dalia checks again as it starts, and
-    their reports older than EARLIER_REPORTS_KEPT_S. Never raises."""
     global SESSION_START, SESSION_ID
     SESSION_START = time.time()
     SESSION_ID = secrets.token_hex(4)
@@ -126,9 +91,6 @@ def start_session() -> None:
 
 
 def resolve_issue(code: str, message: Optional[str] = None) -> None:
-    """Remove the reports of *code*, of any session: the problem it reports is
-    gone. *message*, part of the report's line, also finds one an older Dalia
-    wrote, whose stamp holds no code. Never raises."""
     def resolved(line: str, fix: str) -> bool:
         stamp = parse_stamp(line.split(" | ", 1)[0])
         return stamp.code == code or (not stamp.code and message is not None and message in line)
@@ -151,30 +113,19 @@ def report_issue(
     hint: Optional[str] = None,
     dedupe_window_s: float = 3.0,
 ) -> None:
-    """
-    Append one diagnostic line to the issue summary file.
-
-    Never raises (safe to call from exception handlers / hot paths).
-    """
     try:
-        # Intentionally keep this file minimal and user-actionable.
-        # If you need deeper troubleshooting, use the main log files.
         if code not in _ALLOWED_CODES:
             return
 
         now = time.time()
         details = details or {}
 
-        # Dedupe spammy repeats (same code+message) for a short window
         key = f"{code}|{message}"
         last = _LAST.get(key, 0.0)
         if (now - last) < float(dedupe_window_s):
             return
         _LAST[key] = now
 
-        # Novice-friendly formatting:
-        #   2026-12-15 00:39:12 [INJECTION_GAME_RUNNING] #3f9a0c21 | Something happened...
-        #   Fix: Do this...
         stamp = f"{time.strftime(_STAMP_FORMAT, time.localtime(now))} [{code}] #{SESSION_ID}"
         lines = [f"{stamp} | {message}".rstrip()]
         if hint:
@@ -184,7 +135,6 @@ def report_issue(
         with _LOCK:
             p = _issues_path()
 
-            # Lightweight size cap (~1.5MB): keep last ~4000 lines
             try:
                 if p.exists() and p.stat().st_size > 1_500_000:
                     txt = p.read_text(encoding="utf-8", errors="ignore").splitlines()[-4000:]
@@ -199,7 +149,6 @@ def report_issue(
 
 
 def read_issues_tail(*, max_lines: int = 60) -> list[str]:
-    """Read the last N lines from dalia_diagnostics.txt (safe, never raises)."""
     try:
         p = _issues_path()
         if not p.exists():
@@ -215,8 +164,6 @@ def read_issues_tail(*, max_lines: int = 60) -> list[str]:
 
 
 def remove_issues(should_remove: Callable[[str, str], bool]) -> bool:
-    """Remove the reports for which should_remove(message_line, fix_line) is
-    true, writing the file only when one goes (safe, never raises)."""
     try:
         with _LOCK:
             p = _issues_path()
@@ -229,7 +176,6 @@ def remove_issues(should_remove: Callable[[str, str], bool]) -> bool:
             while i < len(lines):
                 line = lines[i]
                 fix = ""
-                # Each report is 1-2 lines: the message line + optional "Fix:" line
                 if " | " in line and i + 1 < len(lines) and lines[i + 1].startswith("Fix:"):
                     fix = lines[i + 1]
                     i += 1
@@ -246,5 +192,3 @@ def remove_issues(should_remove: Callable[[str, str], bool]) -> bool:
     except Exception as e:
         log.debug("[ISSUES] Could not remove diagnostics entries: %s", e)
         return False
-
-

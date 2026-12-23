@@ -1,5 +1,3 @@
-"""Responsive native progress window for a tray diagnostic run."""
-
 import ctypes
 import threading
 import time
@@ -109,8 +107,6 @@ class _ProgressWindow(Win32Window):
 
 
 class DiagnosticsProgressDialog:
-    """Own the window/message loop on a dedicated thread, separate from checks."""
-
     def __init__(self):
         self._ready = threading.Event()
         self._close_requested = threading.Event()

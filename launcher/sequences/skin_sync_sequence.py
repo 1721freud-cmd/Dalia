@@ -1,8 +1,3 @@
-"""
-Skin Sync Sequence
-Handles skin download and verification sequence
-"""
-
 from __future__ import annotations
 
 import time
@@ -21,15 +16,7 @@ MB_TOPMOST = 0x00040000
 
 
 class SkinSyncSequence:
-    """Handles skin download and verification sequence"""
-
     def perform_skin_sync(self, dialog, test_fail: bool = False) -> None:
-        """Perform skin download and verification
-
-        Args:
-            dialog: UpdateDialog instance for UI updates
-            test_fail: If True, force download to fail (for testing error handling)
-        """
         updater_log.info("Starting skin verification sequence.")
         dialog.clear_transfer_text()
         dialog.set_detail("Verifying skin library…")
@@ -65,12 +52,11 @@ class SkinSyncSequence:
 
         success = False
 
-        # Test mode: force download failure
         if test_fail:
             updater_log.warning("--test-download-fail flag set, forcing download failure")
             dialog.set_status("Testing download failure...")
             dialog.pump_messages()
-            time.sleep(1)  # Brief pause so user sees the status
+            time.sleep(1)
             success = False
         else:
             try:
@@ -79,7 +65,7 @@ class SkinSyncSequence:
                     progress_callback=skin_progress,
                 )
                 updater_log.info(f"Skin download completed with success={success}")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.error(f"Skin download failed: {exc}")
                 dialog.set_status(f"Skin download failed: {exc}")
                 dialog.set_progress(0)
@@ -102,4 +88,3 @@ class SkinSyncSequence:
             dialog.clear_transfer_text()
             dialog.pump_messages()
             updater_log.warning("Skin download failed; continuing startup.")
-

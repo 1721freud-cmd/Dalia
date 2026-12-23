@@ -1,13 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Helper utilities for interacting with Pengu Loader's command-line interface.
-
-The Pengu Loader CLI manages Pengu's IFEO activation and optionally
-restart the League client when required. This module provides a small wrapper
-around the executable bundled alongside Dalia.
-"""
-
 from __future__ import annotations
 
 import configparser
@@ -25,9 +15,9 @@ from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
 try:
-    import psutil  # type: ignore
-except ImportError:  # pragma: no cover - psutil is part of requirements, but guard just in case
-    psutil = None  # type: ignore
+    import psutil
+except ImportError:
+    psutil = None
 
 from config import get_config_file_path, read_config_file, write_config_file
 from utils.core.logging import get_logger
@@ -36,10 +26,7 @@ from utils.core.paths import get_app_dir, get_state_dir, get_user_data_dir
 log = get_logger("pengu_loader")
 
 _SESSION_FILE = get_state_dir() / 'pengu_session.json'
-# core.dll reads its hook switch (disabled, loaderpath) from this file
 _CONFIG_FILE = get_config_file_path()
-# The loader runs elevated: when Dalia was elevated with another account's
-# credentials, its own LocalApplicationData isn't the desktop user's config.ini
 os.environ['DALIA_CONFIG_PATH'] = str(_CONFIG_FILE)
 
 _ACTIVE_FLAG = get_state_dir() / "pengu_active.flag"
@@ -63,20 +50,6 @@ def _remove_legacy_pengu_logs(pengu_dir: Path) -> None:
 
 
 def _sanitize_plugin_entrypoints(pengu_dir: Path) -> None:
-    """
-    Ensure plugin enable/disable state survives Pengu Loader sync.
-
-    Background:
-    - Disabling a plugin renames `index.js` -> `index.js_`
-    - In frozen builds, Dalia overlays the bundled `Pengu Loader` onto the runtime directory.
-      `copytree(..., dirs_exist_ok=True)` does not delete extra files, so a disabled plugin
-      can end up with BOTH `index.js_` and a freshly-copied `index.js`, effectively re-enabling
-      (or duplicating) the plugin on next launch.
-
-    Rule:
-    - If `index.js_` exists in a plugin directory, treat it as authoritative (disabled) and
-      remove/park any `index.js` that was reintroduced by the sync.
-    """
     try:
         plugins_dir = pengu_dir / "plugins"
         if not plugins_dir.exists():
@@ -104,7 +77,6 @@ def _sanitize_plugin_entrypoints(pengu_dir: Path) -> None:
                         backup,
                     )
                 except Exception as exc:
-                    # If we can't park it (locked/permission), at least try to delete it
                     try:
                         enabled.unlink()
                         log.info(
@@ -119,21 +91,10 @@ def _sanitize_plugin_entrypoints(pengu_dir: Path) -> None:
                             exc,
                         )
     except Exception as exc:
-        # Non-fatal: never block Dalia launch for a best-effort cleanup.
         log.debug("Failed to sanitize plugin entrypoints: %s", exc)
 
 
 def _snapshot_plugin_enable_state(pengu_dir: Path) -> tuple[set[str], set[str]]:
-    """
-    Snapshot the user's enabled/disabled state for plugins before overlay sync.
-
-    Returns:
-        (enabled, disabled) as sets of plugin directory names.
-
-    Notes:
-    - "enabled" means `index.js` exists and `index.js_` does NOT.
-    - "disabled" means `index.js_` exists (regardless of `index.js`).
-    """
     enabled: set[str] = set()
     disabled: set[str] = set()
 
@@ -160,22 +121,11 @@ def _snapshot_plugin_enable_state(pengu_dir: Path) -> tuple[set[str], set[str]]:
 
 
 def _restore_plugin_enable_state(pengu_dir: Path, enabled: set[str], disabled: set[str]) -> None:
-    """
-    After overlay sync, restore the user's prior plugin enable/disable choices.
-
-    Problem:
-    - The bundled repo may ship a plugin as disabled (`index.js_` only), but a user may
-      have enabled it locally (`index.js` exists).
-    - Overlay sync can introduce `index.js_` into the runtime dir without deleting the
-      user's `index.js`, leaving both. The old sanitize logic would treat that as disabled.
-    """
     try:
         plugins_dir = pengu_dir / "plugins"
         if not plugins_dir.exists():
             return
 
-        # If the user had a plugin enabled, prefer enabled state: remove any
-        # reintroduced `index.js_` from the bundle.
         for plugin_name in enabled:
             plugin_dir = plugins_dir / plugin_name
             if not plugin_dir.is_dir():
@@ -197,34 +147,27 @@ def _restore_plugin_enable_state(pengu_dir: Path, enabled: set[str], disabled: s
                         exc,
                     )
 
-        # If the user had a plugin disabled, keep disabled state authoritative.
-        # (This also handles the "both files exist" case by parking `index.js`.)
         _sanitize_plugin_entrypoints(pengu_dir)
     except Exception as exc:
         log.debug("Failed to restore plugin enable state: %s", exc)
 
 
 def _get_bundled_pengu_dir() -> Optional[Path]:
-    """Locate the bundled Pengu Loader directory (read-only location)."""
-    # 1. PyInstaller onefile: resources live under _MEIPASS
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         candidate = Path(meipass) / "Pengu Loader"
         if candidate.exists():
             return candidate
 
-    # 2. PyInstaller onedir: resources in _internal folder
     if getattr(sys, 'frozen', False):
         app_dir = get_app_dir()
         candidate = app_dir / "_internal" / "Pengu Loader"
         if candidate.exists():
             return candidate
-        # Fallback: directly alongside executable
         candidate = app_dir / "Pengu Loader"
         if candidate.exists():
             return candidate
 
-    # 3. Development environment: relative to project root
     repo_dir = Path(__file__).resolve().parent.parent
     candidate = repo_dir / "Pengu Loader"
     if candidate.exists():
@@ -234,51 +177,27 @@ def _get_bundled_pengu_dir() -> Optional[Path]:
 
 
 def _resolve_pengu_dir() -> Path:
-    """
-    Locate the Pengu Loader directory for execution.
-    
-    For frozen builds, copies Pengu Loader to AppData to ensure write permissions
-    (Program Files is read-only, causing datastore failures).
-    For development, uses the source directory directly.
-    """
-    # Development mode: use source directory directly (it's writable)
     if not getattr(sys, 'frozen', False):
         bundled = _get_bundled_pengu_dir()
         if bundled:
             _remove_legacy_pengu_logs(bundled)
             return bundled
-        # Fallback
         fallback_dir = get_app_dir() / "Pengu Loader"
         _remove_legacy_pengu_logs(fallback_dir)
         return fallback_dir
 
-    # Frozen mode: copy to AppData for write permissions
     bundled_dir = _get_bundled_pengu_dir()
     if not bundled_dir:
         log.warning("Bundled Pengu Loader directory not found in frozen build")
         return get_app_dir() / "Pengu Loader"
 
-    # Runtime location in user data directory. Not Dalia's own "Pengu Loader"
-    # folder there: an installed Dalia keeps its plugins in it, and the copy
-    # below leaves extra files, so each would load the other's menus
     runtime_dir = get_user_data_dir() / "Pengu Loader Dalia"
     
     try:
-        # Keep the runtime directory and overlay updates on top of it.
-        #
-        # IMPORTANT: users can add custom plugins under:
-        #   %LOCALAPPDATA%\Rose\Pengu Loader Dalia\plugins
-        # Deleting the runtime directory on each launch wipes those user-installed plugins.
         runtime_dir.mkdir(parents=True, exist_ok=True)
 
-        # Snapshot plugin enabled/disabled state BEFORE overlaying bundled files.
         enabled_plugins, disabled_plugins = _snapshot_plugin_enable_state(runtime_dir)
 
-        # Copy bundled Pengu Loader to runtime location (overwrites bundled files, preserves extras).
-        #
-        # IMPORTANT: preserve the runtime `datastore` file.
-        # Pengu Loader stores plugin/user settings there via `DataStore.*`. Overwriting it on
-        # app update would wipe user preferences (e.g., enabled plugins, selected borders/icons).
         try:
             shutil.copytree(
                 bundled_dir,
@@ -287,16 +206,10 @@ def _resolve_pengu_dir() -> Path:
                 ignore=shutil.ignore_patterns("datastore"),
             )
         except shutil.Error as exc:
-            # copytree copies what it can and lists the rest. A running client
-            # keeps core.dll loaded, so it can't be replaced: the hook runs the
-            # loader already here. Running the bundled copy instead made Dalia
-            # take this one for another loader and leave its hook on at exit.
             if not ((runtime_dir / "Pengu Loader.exe").is_file() and (runtime_dir / "core.dll").is_file()):
                 raise
             log.warning("Some Pengu Loader files are in use and were not updated: %s", exc)
 
-        # If this is a fresh runtime directory (no datastore yet), seed it once from bundled.
-        # The settings kept under the program's earlier name come first.
         earlier_datastore = get_user_data_dir() / "Pengu Loader RESSEN" / "datastore"
         bundled_datastore = earlier_datastore if earlier_datastore.is_file() else bundled_dir / "datastore"
         runtime_datastore = runtime_dir / "datastore"
@@ -307,15 +220,12 @@ def _resolve_pengu_dir() -> Path:
                 log.debug("Failed to seed Pengu Loader datastore: %s", exc)
         log.info("Synced Pengu Loader to runtime directory (preserving user files): %s", runtime_dir)
 
-        # Restore plugin enable/disable state after the overlay sync.
         _restore_plugin_enable_state(runtime_dir, enabled_plugins, disabled_plugins)
 
-        # Remove logs from versions that used separate Dalia/crash diagnostics.
         _remove_legacy_pengu_logs(runtime_dir)
 
     except Exception as exc:
         log.error("Failed to copy Pengu Loader to runtime directory: %s", exc)
-        # Fallback to bundled directory (will likely fail due to permissions, but better than crashing)
         return bundled_dir
 
     return runtime_dir
@@ -324,9 +234,6 @@ def _resolve_pengu_dir() -> Path:
 PENGU_DIR = _resolve_pengu_dir()
 PENGU_EXE = PENGU_DIR / "Pengu Loader.exe"
 _PENGU_LOG = PENGU_DIR / "pengu.log"
-# The CLI normally answers in well under a second. A hung client, a locked
-# handle or a slow disk can block it forever, and on the cleanup path that
-# leaves Dalia unable to exit with the game still suspended.
 _CLI_TIMEOUT_S = 15.0
 _LEAGUE_PROCESSES: set[str] = {
     'LeagueClient.exe', 'LeagueClientUx.exe',
@@ -335,8 +242,6 @@ _LEAGUE_PROCESSES: set[str] = {
 }
 _CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 _operation_lock = threading.RLock()
-# The clients (LeagueClientUx.exe PIDs) Dalia's loader waits to restart until a
-# safe phase (see retry_deferred_restart). A client started since then loads it.
 _restart_pending: frozenset[int] = frozenset()
 
 
@@ -372,7 +277,6 @@ def _read_log_tail(
     max_lines: int = 120,
     max_chars: int = 32_000,
 ) -> str:
-    """Read a bounded UTF-8 tail from a Pengu log without raising."""
     try:
         path = Path(path)
         if max_lines <= 0 or max_chars <= 0:
@@ -409,10 +313,6 @@ def is_available() -> bool:
 
 
 def _cli_text(output) -> str:
-    """Pengu Loader's console output as text. It writes through .NET's
-    Console.Out: the ANSI code page without a console (Dalia starts it with
-    none), the console's (OEM) code page with one, so a Windows error message
-    in Chinese came out as mojibake when read as UTF-8 (#449)."""
     if not output:
         return ''
     if isinstance(output, str):
@@ -447,9 +347,6 @@ def _run_cli_result(args: Sequence[str], ok_codes: Iterable[int] = (0,)) -> Opti
         log.error('Pengu Loader executable is missing at %s', PENGU_EXE)
         return None
     except subprocess.TimeoutExpired:
-        # TimeoutExpired derives from SubprocessError, not OSError, so the
-        # handler below would not catch it and the exception would abort the
-        # remaining cleanup steps (ADR-007).
         log.error(
             'Pengu Loader CLI timed out after %.0fs: %s', _CLI_TIMEOUT_S, command
         )
@@ -500,13 +397,12 @@ def _is_league_running() -> bool:
         for proc in psutil.process_iter(['name']):
             if proc.info.get('name') in _LEAGUE_PROCESSES:
                 return True
-    except (psutil.Error, OSError) as exc:  # type: ignore[attr-defined]
+    except (psutil.Error, OSError) as exc:
         log.debug('Failed to inspect running League processes: %s', exc)
     return False
 
 
 def _close_loader_menu() -> None:
-    """Close open Pengu Loader windows; the CLI refuses --install/--uninstall while one runs."""
     if not _is_windows() or psutil is None:
         return
     current = os.getpid()
@@ -518,11 +414,11 @@ def _close_loader_menu() -> None:
             try:
                 proc.terminate()
                 proc.wait(timeout=3)
-            except psutil.TimeoutExpired:  # type: ignore[attr-defined]
+            except psutil.TimeoutExpired:
                 proc.kill()
-            except psutil.Error as exc:  # type: ignore[attr-defined]
+            except psutil.Error as exc:
                 log.warning('Could not close Pengu Loader PID %s: %s', proc.info['pid'], exc)
-    except (psutil.Error, OSError) as exc:  # type: ignore[attr-defined]
+    except (psutil.Error, OSError) as exc:
         log.debug('Failed to inspect running Pengu Loader processes: %s', exc)
 
 
@@ -574,8 +470,6 @@ def deactivate() -> bool:
     with _operation_lock:
         other = _hook_of_another_loader()
         if other is not None:
-            # --uninstall only removes a hook that runs our core.dll, but it would
-            # still switch off the config.ini the other loader's core.dll reads
             log.info('The Pengu hook runs another loader (%s); leaving it on.', other)
             return True
         _close_loader_menu()
@@ -587,8 +481,6 @@ def deactivate() -> bool:
         if status is not PenguStatus.INACTIVE:
             log.error('Pengu deactivation command succeeded, but status is %s.', status.value)
             return False
-        # --uninstall and --status only know a hook that runs this loader's
-        # core.dll: one left on the bundled copy stayed while both said done
         core = _registered_pengu_core()
         if core is not None and _is_bundled_copy(core) and core.parent.resolve() != PENGU_DIR.resolve():
             return _remove_hook(core)
@@ -596,7 +488,6 @@ def deactivate() -> bool:
 
 
 def restart_client() -> bool:
-    """Use the regional-aware LCU connection and verify the restart response."""
     with _operation_lock:
         from config import GAME_EXECUTABLE_NAMES
         if _process_running(GAME_EXECUTABLE_NAMES):
@@ -625,7 +516,7 @@ def restart_client() -> bool:
 
 def _process_running(names: Iterable[str]) -> bool:
     if psutil is None:
-        return True  # Do not restart anything without a reliable process check.
+        return True
     eligible = {name.lower() for name in names}
     try:
         return any((proc.info.get('name') or '').lower() in eligible
@@ -650,14 +541,6 @@ def _same_path(a: Optional[str], b: str) -> bool:
 
 
 def _ensure_loader_config() -> None:
-    """Make config.ini enable the hook for this loader.
-
-    core.dll skips hooking unless disabled=0 and loads plugins from
-    loaderpath. The loader writes both on --install only, so an active hook
-    can be left switched off (another account's loader wrote its own
-    config.ini, an older Dalia garbled loaderpath, or another Dalia's loader
-    deactivated while ours held the hook).
-    """
     loader_dir = str(PENGU_DIR)
     parser = configparser.ConfigParser(interpolation=None)
     try:
@@ -734,13 +617,6 @@ def _session_requires_deactivation(session: dict[str, object]) -> bool:
 
 
 def recover_stale_session(*, adopt_active: bool = False) -> bool:
-    """Recover a previous Dalia session.
-
-    During startup, an active Pengu session may still belong to the League
-    process left behind by a crashed Dalia instance. If that process is still
-    running, keep the activation in place so the next startup does not try to
-    deactivate and immediately reactivate against a loaded core.dll.
-    """
     with _operation_lock:
         session = _read_session()
         legacy = _ACTIVE_FLAG.exists()
@@ -791,12 +667,10 @@ _IFEO_KEY = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution 
 
 
 def _registered_pengu_core() -> Optional[Path]:
-    """Read the configured loader without starting a CLI process."""
     if not _is_windows():
         return None
     try:
         import winreg
-        # The 64-bit view, where Pengu registers it, whatever Dalia's own bitness
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _IFEO_KEY, 0,
                             winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
             debugger, _ = winreg.QueryValueEx(key, "Debugger")
@@ -812,15 +686,11 @@ def _registered_pengu_core() -> Optional[Path]:
 
 
 def _is_bundled_copy(core: Path) -> bool:
-    """The core.dll bundled with this Dalia: it ran that copy when it couldn't
-    update the runtime one (older versions did whenever the client was open)."""
     bundled = _get_bundled_pengu_dir()
     return bundled is not None and core.parent.resolve() == bundled.resolve()
 
 
 def _hook_of_another_loader() -> Optional[Path]:
-    """The core.dll the registered hook runs when it isn't ours (another Dalia,
-    a standalone Pengu), or None."""
     core = _registered_pengu_core()
     if core is None or core.parent.resolve() == PENGU_DIR.resolve() or _is_bundled_copy(core):
         return None
@@ -828,7 +698,6 @@ def _hook_of_another_loader() -> Optional[Path]:
 
 
 def _remove_hook(core: Path) -> bool:
-    """Remove the hook's Debugger value, as the loader's --uninstall does."""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _IFEO_KEY, 0,
@@ -844,9 +713,6 @@ def _remove_hook(core: Path) -> bool:
 
 
 def _is_dalia_loader(core: Path) -> bool:
-    """Whether *core* is a Rose Loader core.dll, as its version information
-    names it: another Dalia's (the installed one, or a copy run from source),
-    which reads the config.ini every Dalia shares."""
     try:
         return 'Rose Loader'.encode('utf-16-le') in core.read_bytes()
     except OSError:
@@ -854,12 +720,6 @@ def _is_dalia_loader(core: Path) -> bool:
 
 
 def _external_pengu_with_dalia_plugins() -> Optional[Path]:
-    """Keep an already configured standalone Pengu installation in place.
-
-    Not another Dalia's loader: quitting, that Dalia leaves its hook registered
-    but switched off in the config.ini both read (disabled=1), and kept as it
-    was, the client started without the plugins. This Dalia takes the hook
-    over with its own loader instead (the two never run at once)."""
     core = _hook_of_another_loader()
     if core is None or _is_dalia_loader(core):
         return None
@@ -872,8 +732,6 @@ def _external_pengu_with_dalia_plugins() -> Optional[Path]:
 
 
 def ensure_active_for_client() -> None:
-    """The client just started: enable Dalia's loader if none is active any more
-    (a standalone Pengu disabled while Dalia runs). Runs on that event, no polling."""
     with _operation_lock:
         if _external_pengu_with_dalia_plugins() is not None:
             return
@@ -881,9 +739,7 @@ def ensure_active_for_client() -> None:
         if core is not None and core.parent.resolve() == PENGU_DIR.resolve():
             return
         if not _is_available() or get_status() is not PenguStatus.INACTIVE:
-            return  # Another loader is active (kept, as at startup), or unknown
-        # Both editions share the loader window's mutex: don't close a window
-        # the user has open, try again at the next client start
+            return
         if _process_running((PENGU_EXE.name,)):
             log.info('No active Pengu Loader, but its window is open; Dalia enables its loader at the next client start.')
             return
@@ -893,13 +749,10 @@ def ensure_active_for_client() -> None:
 
 
 def is_client_restart_pending(pid: int) -> bool:
-    """A client waiting for Dalia's restart must not be diagnosed as a failed load."""
     return pid in _restart_pending
 
 
 def retry_deferred_restart() -> None:
-    """The client reached a safe phase: restart it if Dalia's loader still waits
-    for that (the client wasn't ready yet, or a champ select was on)."""
     if not _restart_pending:
         return
 
@@ -912,7 +765,7 @@ def retry_deferred_restart() -> None:
                 if restart_client():
                     _restart_pending = frozenset()
             else:
-                _restart_pending = frozenset()  # A client started since loads the registered loader
+                _restart_pending = frozenset()
 
     threading.Thread(target=restart, name='PenguClientRestart', daemon=True).start()
 
@@ -923,8 +776,6 @@ def activate_on_start(league_path: Optional[str] = None) -> bool:
         external = _external_pengu_with_dalia_plugins()
         if external is not None:
             log.info('Using existing external Pengu Loader with Dalia plugins: %s', external)
-            # This activation belongs to the user, so Dalia must not remove it
-            # on exit or replace its registry entry with the bundled loader.
             return _write_session(was_active=True, dalia_activated=False)
         if not _is_available():
             log.error('Pengu Loader executable is unavailable: %s', PENGU_EXE)
@@ -951,8 +802,6 @@ def activate_on_start(league_path: Optional[str] = None) -> bool:
                 PENGU_EXE, league_path,
             )
 
-        # A running client loads Dalia's plugins only when it starts, so it restarts
-        # whatever state an earlier Dalia left the loader in
         restart_needed = _process_running(('LeagueClientUx.exe',))
         activated_now = False
         if initial is PenguStatus.INACTIVE:
@@ -964,8 +813,6 @@ def activate_on_start(league_path: Optional[str] = None) -> bool:
             log.info('Adopted the active Pengu session from the previous Dalia process (restart League: %s).',
                      restart_needed)
         else:
-            # --status only reports this loader's own core.dll as active, so an
-            # earlier Dalia left it on: it's Dalia's, and goes when Dalia quits
             log.info("Dalia's Pengu Loader was already active; adopting it (restart League: %s).", restart_needed)
         _ensure_loader_config()
 
@@ -995,8 +842,6 @@ def restore_after_dalia() -> bool:
         )
         other = _hook_of_another_loader() if should_deactivate else None
         if other is not None:
-            # Another loader took the hook over: not ours to switch off (see
-            # deactivate), and the client runs its plugins, not ours
             log.info('The Pengu hook runs another loader (%s); leaving it on.', other)
             should_deactivate = False
         if should_deactivate:

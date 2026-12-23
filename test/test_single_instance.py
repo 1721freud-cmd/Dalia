@@ -1,4 +1,3 @@
-
 import ctypes
 import sys
 import tempfile
@@ -14,7 +13,6 @@ from main.core.state import get_app_state
 @unittest.skipUnless(sys.platform == "win32", "Windows mutexes")
 class SingleInstanceTests(unittest.TestCase):
     def isolate_from_this_pc(self, tag: str, state_dir: Path) -> None:
-        """Never this PC's running Dalia, nor its state folder."""
         for patcher in (
             patch.object(lockfile, "SINGLE_INSTANCE_MUTEX_NAME", rf"Local\DaliaTest-{tag}"),
             patch.object(lockfile, "get_state_dir", return_value=state_dir),

@@ -8,9 +8,6 @@ from utils.core import historic, mod_historic
 
 
 class HistoricReadErrorTests(unittest.TestCase):
-    """An unreadable history file made Historic mode forget every saved skin
-    without a single log line"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -31,9 +28,6 @@ class HistoricReadErrorTests(unittest.TestCase):
 
 
 class UnreadableHistoryIsNotOverwrittenTests(unittest.TestCase):
-    """A write that could not read the file first used to replace it with a
-    single entry, dropping every other saved skin"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -62,8 +56,6 @@ class UnreadableHistoryIsNotOverwrittenTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding='utf-8'), self.original)
 
     def test_write_replaces_a_corrupt_file(self):
-        # Atomic writes never leave a corrupt file behind, so it is not a
-        # transient state worth refusing to save over
         for content in ('{"21": 21001', '[1, 2]'):
             self.path.write_text(content, encoding='utf-8')
             historic.write_historic_entry(22, 22001)

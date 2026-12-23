@@ -1,66 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Place a custom mod's files (a map, a font, an announcer...) in the game's WADs.
-
-A skin package is placed by build.PatchBuilder._place (WadAlign's own rules).
-Any other mod replaces game files: each file goes where it can, without
-changing any archive's table of contents:
-
-1. into its own slot, when it fits there (padded to the slot's size: a BIN
-   with dummy objects, a Wwise bank inside its header, any other file with
-   zeros after it);
-2. a BIN that does not fit stays reachable at its own path: some of its
-   objects go into borrowed slots, and its own slot keeps the others and links
-   to those (ModPlacer.place_hosted: a map's BIN keeps its map skins and game
-   modes, which the game reads before following links). Not the interface's
-   (UI.wad.client): one of its BINs fits its slot or is left out;
-3. any other file that does not fit (a font, a texture) goes once into a slot
-   that holds it: one of the same files' own slots when several carry the same
-   bytes, else a borrowed slot. The BINs that name it, the mod's own and the
-   game's in the same archives, are then pointed at that path (and placed like
-   any BIN). A file nothing names is left out: nothing could load it.
-
-Before that, what needs no slot is taken out, and what a custom skin no longer
-uses is given to it:
-
-- a file for the WADs of another map than the game's is not placed: that map
-  is not loaded, and its files would take the slots this map's need;
-- a file the same as the game's own at its path is not written; one at a new
-  path that is a copy of a game file (mods move the game's files they use
-  under their own folder) is not placed: what names it is pointed at the
-  game's copy;
-- a TEX is written as a DDS: a padded TEX is misread by the game;
-- a Wwise bank only goes in a slot of its kind (the game loads a bank by its
-  file's name: an audio bank in a font's slot played no sound): its own, the
-  one of the same name its skin frees, another skin's of its champion, or one
-  the map lends, renamed as Wwise would have built it there. An uncompressed
-  slot, as audio banks' are, takes it with its header padded. A bank holding
-  nothing but its header is the game's own of the same ID;
-- the files the game's versions of the skin BINs it replaces name, and its own
-  versions do not (the base mesh, textures and voice pack), free their slots
-  for its files. An uncompressed one takes a file whose reader ignores what
-  follows it (a mesh, a voice pack): the file, zeros, then 32 bytes that keep
-  the slot's checksum.
-
-Every layer of the mod applies (WAD/, then each WAD_<layer>/ by priority),
-and so do its GameData edits of the game's BINs (gamedata.py): an edited BIN is
-placed like the mod's own; the map's main BIN is the builder's, which skins edit
-too, and is placed when the patch is made.
-
-Borrowed slots are Global.wad.client's Teamfight Tactics and Little Legends
-assets (host_slots.json, scripts/build_host_slots.py), which no Summoner's Rift,
-ARAM or Arena game loads, the fonts of the languages the client is not in
-(font_hosts: several MB each, for a mesh or a voice pack), and the slots a
-custom skin frees. A mod made for
-another language's WADs (Map11.ja_JP) goes into the client's own (Map11.fr_FR):
-the paths inside are the same.
-
-A file at its own path whose slot is uncompressed (a voice pack, an audio
-bank) is written as it is, with room after it or its header padded.
-
-GameData .ptch override files are not yet applied during placement.
-"""
-
 from __future__ import annotations
 
 import bisect
@@ -99,31 +36,23 @@ log = get_logger()
 
 HOST_SLOTS_FILE = Path(__file__).with_name("host_slots.json")
 _LOCALE = re.compile(r"^(?P<base>.+)\.(?P<locale>[a-z]{2}_[a-z]{2})\.wad\.client$", re.I)
-# A map's own WADs (Map11.wad.client, Map11.fr_FR.wad.client): loaded on that map only
 _MAP_WAD = re.compile(r"^map(?P<map>\d+)\.", re.I)
-# BINs bigger than this are not searched for the paths they name
 _MAX_SCANNED_BIN = 16 * 1024 * 1024
 
-# A file this big only tries the fast compression levels for its own slot
 _FAST_ONLY_ABOVE = 256 * 1024
-# Threads making hosted files' bytes (zstd and numpy work outside the GIL)
 _WORKERS = max(2, min(8, (os.cpu_count() or 2) - 1))
 
-# A path-like string in a BIN (prop_strings reads them the same way)
 _PATHLIKE = re.compile(rb"[A-Za-z0-9_/\.\- ]{4,512}\.[A-Za-z0-9]{2,8}")
 _PATHLIKE_WHOLE = re.compile(rb"[A-Za-z0-9_/\.\- ]{1,512}\.[A-Za-z0-9]{2,8}")
 
 
 def _target_hash(path: str) -> int:
-    """The path hash a redirect points at: a path's, or the hash a name known by
-    hash only spells ("#<16 hex digits>.<ext>")."""
     if path.startswith("#"):
         return int(path[1:17], 16)
     return path_hash(path)
 
 
 def _repoint_value(v: Value, strings: Dict[str, str], files: Dict[int, int]) -> bool:
-    """Repoints the strings and file hashes in a decoded value; whether any changed."""
     if v.kind == STRING:
         new = strings.get(v.data.decode("latin1").lower())
         if new:
@@ -149,37 +78,26 @@ def _repoint_value(v: Value, strings: Dict[str, str], files: Dict[int, int]) -> 
     return hit
 
 
-# A file's usual extension by its first bytes (for one a BIN names by hash only)
 _EXT_OF_MAGIC = {b"TEX\x00": "tex", b"DDS ": "dds", b"r3d2": "anm", b"PROP": "bin", b"BKHD": "bnk",
                  b"r3d3": "anm", b"[Obj": "sco"}
 
 VFX_CLASS = fnv1a("VfxSystemDefinitionData")
-# What a map's BIN keeps in its own slot whatever is hosted: the game reads it
-# before following the BIN's links (it crashes entering the game otherwise)
 _KEEP_IN_PLACE = {fnv1a("MapSkin"), fnv1a("GameModeMapData")}
-# Each map's main BIN (data/maps/shipping/mapN/mapN.bin): never hosted whole
 MAP_BINS = {path_hash(f"data/maps/shipping/map{n}/map{n}.bin") for n in range(100)}
 
 
 def links_borrowed_files(wad: str) -> bool:
-    """Whether a BIN of *wad* may link parts of itself put in borrowed slots:
-    any but the interface's (UI.wad.client, UI.fr_FR.wad.client). A cursor's or
-    health bars' BIN linking its parts there crashed the game as its loading
-    screen opened; a champion's, a map's or the fonts' (Bootstrap) BIN linking
-    them loads."""
     return not os.path.basename(wad).lower().startswith("ui.")
 
 
 @dataclass
 class ModFile:
-    wad: str  # the WAD's name in the package (Bootstrap.windows.wad.client)
-    ph: int  # the file's path hash
-    data: bytes  # its bytes, decompressed
+    wad: str
+    ph: int
+    data: bytes
 
 
 def _layer_order(path: Path) -> Dict[str, int]:
-    """Each layer's rank in the order layers apply: the base layer first, then
-    by priority, then by name (META/info.json)."""
     try:
         layers = (json.loads(zf_meta(path).decode("utf-8-sig")) or {}).get("Layers") or {}
     except (OSError, ValueError, AttributeError):
@@ -195,8 +113,6 @@ def is_modpkg(path: Path) -> bool:
 
 
 def _read_modpkg_files(path: Path) -> List[ModFile]:
-    """Every layer's game files of a .modpkg, the base layer first then by
-    priority (then name); a later layer's file replaces an earlier one's."""
     from utils.core.modpkg import ModPackage
 
     files: Dict[Tuple[str, int], ModFile] = {}
@@ -215,8 +131,6 @@ _HASH_NAME = re.compile(r"^[0-9a-f]{16}$", re.I)
 
 
 def _folder_file_hash(inner: str) -> int:
-    """The path hash of a file of an unpacked WAD folder: its game path, or
-    the hash itself when the file is named by it (0123456789abcdef.dds)."""
     stem = inner.rsplit(".", 1)[0] if "." in inner.rsplit("/", 1)[-1] else inner
     if "/" not in inner and _HASH_NAME.match(stem):
         return int(stem, 16)
@@ -224,17 +138,9 @@ def _folder_file_hash(inner: str) -> int:
 
 
 def read_mod_files(path: Path, check=lambda: None) -> List[ModFile]:
-    """The files of every layer of a mod: its base layer (the WADs in WAD/, or
-    at its root), then each other layer's (WAD_<layer>/) in layer order; a
-    later layer's file replaces an earlier one's at the same path. A WAD is an
-    archive (Name.wad.client) or an unpacked folder of that name, whose files
-    are named by their game path or by its hash. A .modpkg's layers the same way.
-    *check* is called as the files are read (a build's: it raises when the
-    build is called off)."""
     if is_modpkg(path):
         return _read_modpkg_files(path)
     rank = _layer_order(path)
-    # Per layer: (WAD name, the archive's bytes) and {WAD name: {path hash: bytes}} for folders
     archives: Dict[str, List[Tuple[str, bytes]]] = {}
     folders: Dict[str, Dict[str, Dict[int, bytes]]] = {}
     with zipfile.ZipFile(path) as zf:
@@ -253,7 +159,7 @@ def read_mod_files(path: Path, check=lambda: None) -> List[ModFile]:
             elif folder.startswith("wad_"):
                 layer = folder[4:]
             else:
-                continue  # not a layer's folder
+                continue
             if at == len(parts) - 1:
                 archives.setdefault(layer, []).append((parts[at], zf.read(zi.filename)))
             else:
@@ -263,8 +169,6 @@ def read_mod_files(path: Path, check=lambda: None) -> List[ModFile]:
     layers = set(archives) | set(folders)
     for layer in sorted(layers, key=lambda n: (rank.get(n, 0 if n == "base" else len(rank) + 1), n)):
         for wad_name, raw in archives.get(layer, []):
-            # A mod often stores the same file under many paths (a font for
-            # every language): the same bytes are decompressed once
             toc = wad_toc_data(raw)
             table = find_subchunk_toc_in_wad(wad_name, raw, toc)
             head = raw[:HEADER_SIZE]
@@ -272,7 +176,6 @@ def read_mod_files(path: Path, check=lambda: None) -> List[ModFile]:
             seen = {}
             for ph, e in toc.items():
                 chunk = raw[e["off"]:e["off"] + e["csz"]]
-                # Type 3: one zstd frame; type 4: several (a big file in sub-chunks)
                 data = chunk
                 if e["type"] in (3, 4):
                     meta = subchunk_meta(head, raw_toc, e["idx"]) if e["type"] == 4 and table is not None else None
@@ -310,8 +213,6 @@ def _package_wads(path: str, size: int, mtime_ns: int) -> frozenset:
 
 
 def package_wads(path: Path) -> frozenset:
-    """The names (lowercase) of the WADs a package has files for, read from its
-    table of contents only; empty for one that cannot be read."""
     try:
         st = os.stat(path)
         return _package_wads(str(path), st.st_size, st.st_mtime_ns)
@@ -320,20 +221,15 @@ def package_wads(path: Path) -> frozenset:
 
 
 def has_interface_wads(path: Path) -> bool:
-    """Whether a package has files for the interface's WADs, whose BINs
-    links_borrowed_files refuses."""
     return any(name.startswith("ui.") for name in package_wads(path))
 
 
 def package_maps(path: Path) -> List[int]:
-    """The maps a package has files for (its Map11.wad.client, Map11.fr_FR...),
-    from its table of contents: a map mod made for Summoner's Rift says [11]."""
     maps = {int(m.group("map")) for m in map(_MAP_WAD.match, package_wads(path)) if m}
     return sorted(maps)
 
 
 def zf_meta(path: Path) -> bytes:
-    """The package's META/info.json (empty when it has none)."""
     with zipfile.ZipFile(path) as zf:
         try:
             return zf.read("META/info.json")
@@ -346,11 +242,6 @@ _PATH_STRINGS_LOCK = threading.Lock()
 
 
 def path_strings(raw: bytes, check=lambda: None) -> Tuple[Tuple[int, str], ...]:
-    """(offset, text) of each path-like string a PROP BIN holds: each is stored
-    after its u16 length, which is how a match is told from bytes that only
-    look like text. Kept: the same BIN is read several times while placing a
-    mod. *check* is called as a big BIN is read (a build's: it raises when the
-    build is called off; a BIN of several MB takes tenths of a second)."""
     with _PATH_STRINGS_LOCK:
         hit = _PATH_STRINGS.get(raw)
         if hit is not None:
@@ -360,8 +251,6 @@ def path_strings(raw: bytes, check=lambda: None) -> Tuple[Tuple[int, str], ...]:
     for n_match, m in enumerate(_PATHLIKE.finditer(raw)):
         if n_match % 32 == 31:
             check()
-        # The stored length says where the string ends: the bytes after it (a
-        # field's name hash) can look like more of the path to the pattern
         for start in range(m.start(), min(m.end() - 4, m.start() + 64)):
             if start < 2:
                 continue
@@ -377,40 +266,31 @@ def path_strings(raw: bytes, check=lambda: None) -> Tuple[Tuple[int, str], ...]:
     return found
 
 
-# Fixed-size value kinds a map's keys or values can be (bintree's, without hashes: their width varies)
 _FIXED_SIZE = {1: 1, 2: 1, 3: 1, 4: 2, 5: 2, 6: 4, 7: 4, 8: 8, 9: 8, 10: 4, 11: 8, 12: 12, 13: 16,
                14: 64, 15: 4, 18: 8, 132: 4, 135: 1}
 
 
 def wanted_hashes(hashes) -> np.ndarray:
-    """*hashes* as hash_offsets looks them up: sorted, once for the many BINs
-    they are looked for in (the game's paths are hundreds of thousands)."""
     wanted = np.fromiter(hashes, dtype=np.uint64, count=len(hashes))
     wanted.sort()
     return wanted
 
 
 def hash_offsets(raw: bytes, hashes) -> List[Tuple[int, int]]:
-    """(offset, hash) of every file value of *raw* (a BIN) that is one of
-    *hashes* (a set, or wanted_hashes of one): a file value follows its type
-    byte (0x12), alone or as the items of a list of files."""
     wanted = hashes if isinstance(hashes, np.ndarray) else wanted_hashes(hashes)
     if len(wanted) == 0 or len(raw) < 9:
         return []
     arr = np.frombuffer(raw, dtype=np.uint8)
     marks = np.nonzero(arr[:-8] == 0x12)[0]
     starts = [marks + 1]
-    # Lists of files: 0x80/0x81, item type 0x12, size, count, then the items
     for m in marks[(marks > 0) & ((arr[np.maximum(marks - 1, 0)] & 0xFE) == 0x80)]:
         m = int(m)
         if m + 9 <= len(raw):
             count = struct.unpack_from("<I", raw, m + 5)[0]
             if 0 < count and m + 9 + 8 * count <= len(raw):
                 starts.append(m + 9 + 8 * np.arange(count))
-    # Options of a file: 0x85, item type 0x12, count 1, the value
     opt = marks[(marks > 0) & (arr[np.maximum(marks - 1, 0)] == 0x85) & (arr[marks + 1] == 1)]
     starts.append(opt + 2)
-    # Maps with files as keys or values: 0x86, key type, value type, size, count, pairs
     for m in np.nonzero(arr[:-12] == 0x86)[0]:
         m = int(m)
         kk, vk = raw[m + 1], raw[m + 2]
@@ -438,29 +318,21 @@ def hash_offsets(raw: bytes, hashes) -> List[Tuple[int, int]]:
 
 
 def prop_strings(raw: bytes, check=lambda: None) -> Dict[int, str]:
-    """{path hash: string} of the path-like strings a PROP BIN holds."""
     return {path_hash(s): s for _start, s in path_strings(raw, check)}
 
 
 def tex_as_dds(tex: bytes) -> Optional[bytes]:
-    """A TEX texture (DXT1, DXT5 or BGRA8, with or without mipmaps) as the same
-    image in a DDS file; None for one this does not convert.
-
-    The game misreads a TEX with bytes after it (a padded loading screen showed
-    half blank), and every texture that does not fill its slot exactly is
-    padded. A DDS's header says where each mipmap is, and the game loads a DDS
-    wherever it expects a TEX."""
     if len(tex) < 12 or tex[:4] != b"TEX\x00":
         return None
     w, h, _ext, fmt, _res, flags = struct.unpack_from("<HHBBBB", tex, 4)
     if not w or not h or flags & ~1:
         return None
-    if fmt in (10, 12):  # DXT1, DXT5: 4x4 blocks
+    if fmt in (10, 12):
         four, block = (b"DXT1", 8) if fmt == 10 else (b"DXT5", 16)
 
         def level(mw: int, mh: int) -> int:
             return max(1, (mw + 3) // 4) * max(1, (mh + 3) // 4) * block
-    elif fmt == 20:  # BGRA8
+    elif fmt == 20:
         four = None
 
         def level(mw: int, mh: int) -> int:
@@ -476,7 +348,6 @@ def tex_as_dds(tex: bytes) -> Optional[bytes]:
     body = tex[12:]
     if sum(sizes) > len(body):
         return None
-    # A TEX holds its mipmaps smallest first, a DDS biggest first
     mips, pos = [], 0
     for n in reversed(sizes):
         mips.append(body[pos:pos + n])
@@ -494,7 +365,6 @@ def tex_as_dds(tex: bytes) -> Optional[bytes]:
     return header + b"".join(mips)
 
 
-# DDS pixel formats by four-character code: bytes per 4x4 block
 _DDS_BLOCKS = {b"DXT1": 8, b"DXT3": 16, b"DXT5": 16, b"ATI1": 8, b"BC4U": 8, b"ATI2": 16, b"BC5U": 16}
 
 
@@ -506,10 +376,6 @@ def _dds_level_size(fourcc: bytes, bits: int, w: int, h: int) -> int:
 
 
 def smaller_textures(data: bytes):
-    """The same texture without its largest sizes, smaller each time: a DDS
-    (a TEX made one, tex_as_dds) whose mipmaps start at the next size down.
-    Nothing for a file that is not a texture, has one size only, or a DDS
-    format this does not read (DX10)."""
     dds = tex_as_dds(data) if data[:4] == b"TEX\x00" else data
     if not dds or dds[:4] != b"DDS " or len(dds) < 128:
         return
@@ -527,7 +393,6 @@ def smaller_textures(data: bytes):
         body = body[top:]
         w, h, mips = max(1, w // 2), max(1, h // 2), mips - 1
         struct.pack_into("<II", header, 12, h, w)
-        # The top level's size (compressed) or a row's (uncompressed)
         struct.pack_into("<I", header, 20, _dds_level_size(fourcc, bits, w, h) if pf_flags & 0x4 else w * bits // 8)
         struct.pack_into("<I", header, 28, mips)
         if mips == 1:
@@ -535,25 +400,15 @@ def smaller_textures(data: bytes):
         yield bytes(header) + body, w, h
 
 
-# Files whose reader may read what follows them (or whose padding is their
-# own): never written into an uncompressed slot, where the bytes after the
-# file are zeros and then 32 bytes that keep the slot's checksum
 _RAW_UNSAFE = (b"PROP", b"PTCH", b"BKHD", b"TEX\x00", b"DDS ")
-# Room an uncompressed slot keeps after the file for those bytes
 RAW_ROOM = 2048
 
 
 def raw_slot_takes(data: bytes, usz: int) -> bool:
-    """Whether an uncompressed (type 0) slot of *usz* bytes can take *data*:
-    a mesh, a skeleton, an animation or a voice pack, with room after it."""
     return data[:4] not in _RAW_UNSAFE and len(data) + RAW_ROOM <= usz
 
 
 def _same_empty_bank(mine: bytes, game: bytes) -> bool:
-    """Whether both are the same Wwise bank holding nothing: only its header
-    (BKHD), with the same version and ID. They differ by the language and the
-    build they were made for; the game's own stands for the mod's, which could
-    not be written anyway (its slot is these few bytes, uncompressed)."""
     if mine[:4] != b"BKHD" or game[:4] != b"BKHD" or len(mine) != len(game) or not 16 <= len(mine) <= 64:
         return False
     return struct.unpack_from("<I", mine, 4)[0] == len(mine) - 8 and mine[4:16] == game[4:16]
@@ -563,21 +418,15 @@ _BANK_KINDS = ("_events.bnk", "_audio.bnk")
 
 
 def _bank_kind(name: str) -> str:
-    """What a slot's name must end with to take the bank *name*: the game
-    loads a bank by its file's name (an events bank in an _audio.bnk slot
-    loaded no event), so one never goes in a slot of another kind."""
     low = name.lower()
     return next((kind for kind in _BANK_KINDS if low.endswith(kind)), ".bnk")
 
 
 def _fills_its_slot(f: "ModFile", slot: dict) -> bool:
-    """Whether a TEX is exactly the size of its own (zstd) slot: written there
-    as it is, nothing follows it."""
     return f.data[:4] == b"TEX\x00" and slot["type"] == 3 and len(f.data) == slot["usz"]
 
 
 def _as_dds(f: "ModFile") -> "ModFile":
-    """*f* with a TEX's bytes as a DDS (tex_as_dds), when it converts."""
     if f.data[:4] == b"TEX\x00":
         dds = tex_as_dds(f.data)
         if dds is not None:
@@ -587,9 +436,6 @@ def _as_dds(f: "ModFile") -> "ModFile":
 
 def _reach(roots: List[int], read, known: Set[int], follow: Dict[int, int],
            check=lambda: None) -> Tuple[Set[int], Dict[int, str]]:
-    """The path hashes a BIN graph reaches from *roots*: links, path strings
-    and file hashes (those in *known*), each through *follow* first; with the
-    names the strings give. *read*(path hash) is a BIN's bytes or None."""
     seen: Set[int] = set()
     names: Dict[int, str] = {}
     todo = list(roots)
@@ -606,7 +452,7 @@ def _reach(roots: List[int], read, known: Set[int], follow: Dict[int, int],
         check()
         try:
             links = PropBin.parse(data).dependencies
-        except Exception:  # noqa: BLE001 - a BIN Dalia cannot read names nothing
+        except Exception:
             links = []
         for text in [d.decode("latin1") for d in links] + [t for _at, t in path_strings(data, check)]:
             h = path_hash(text)
@@ -617,9 +463,6 @@ def _reach(roots: List[int], read, known: Set[int], follow: Dict[int, int],
 
 
 def pad_payload(data: bytes, usz: int, dummy_index: int = 100) -> bytes:
-    """*data* brought to *usz* bytes, in a way its reader ignores. A BIN's
-    padding objects start at *dummy_index* (BINs loaded together take
-    different ranges)."""
     from .build import pad_bnk_exact, pad_prop_exact
 
     if len(data) == usz:
@@ -631,18 +474,12 @@ def pad_payload(data: bytes, usz: int, dummy_index: int = 100) -> bytes:
     return data + b"\x00" * (usz - len(data))
 
 
-# -- the game's archives: where a WAD is, and which BINs name which paths
-
 def _starts_with(chunk: bytes, n: int = 4) -> bytes:
-    """The first *n* bytes a zstd chunk holds, without decompressing all of it."""
     return decompress_prefix(chunk, n)
 
 
-# The mods whose left-out parts were logged this session
 _noted: Set[str] = set()
 
-# BINs already repointed (ModPlacer._repointed), by the BIN's bytes and the
-# moves it names: a mod is placed once per map, and around other mods
 _REPOINTED: "collections.OrderedDict[tuple, bytes]" = collections.OrderedDict()
 _REPOINTED_LOCK = threading.Lock()
 _REPOINTED_LIMIT = 128 * 1024 * 1024
@@ -673,10 +510,6 @@ _bin_index_lock = threading.Lock()
 
 
 def bin_index(wad_path: str, toc: dict, check=lambda: None) -> Dict[int, List[Tuple[int, str]]]:
-    """{path hash: [(BIN path hash, the string naming it)]} for the BINs of a
-    game WAD, kept while its table is unchanged. *check* is called as the BINs
-    are read (a build's: it raises when the build is called off; nothing is
-    kept then)."""
     head, raw_toc = read_head_and_toc(wad_path)
     digest = hashlib.sha1(head)
     digest.update(raw_toc)
@@ -697,7 +530,7 @@ def bin_index(wad_path: str, toc: dict, check=lambda: None) -> Dict[int, List[Tu
             check()
             try:
                 data = decompress(chunk)
-            except Exception:  # noqa: BLE001 - not a zstd chunk Dalia can read: not a BIN
+            except Exception:
                 continue
             for h, s in prop_strings(data, check).items():
                 index.setdefault(h, []).append((bin_ph, s))
@@ -707,9 +540,6 @@ def bin_index(wad_path: str, toc: dict, check=lambda: None) -> Dict[int, List[Tu
 
 
 def bin_hash_refs(wad_path: str, toc: dict, hashes: Set[int], check=lambda: None) -> Set[int]:
-    """Of *hashes* (files' path hashes), those a BIN of a game WAD names by
-    hash (a file value: the XXH64 of its path), which bin_index (names spelled
-    out) does not see."""
     wanted = wanted_hashes(hashes)
     found: Set[int] = set()
     with open(wad_path, "rb") as f:
@@ -723,7 +553,7 @@ def bin_hash_refs(wad_path: str, toc: dict, hashes: Set[int], check=lambda: None
             check()
             try:
                 data = decompress(chunk)
-            except Exception:  # noqa: BLE001 - not a zstd chunk Dalia can read: not a BIN
+            except Exception:
                 continue
             found.update(int(h) for _at, h in hash_offsets(data, wanted))
             if found >= hashes:
@@ -732,8 +562,8 @@ def bin_hash_refs(wad_path: str, toc: dict, hashes: Set[int], check=lambda: None
 
 
 _FONT_FILE = re.compile(r"\.(?:ttf|otf|ttc)$", re.I)
-_FONTS_BIN = "ux/fonts"  # the game's fonts, per language
-_FONT_WADS = ("UI.wad.client", "Bootstrap.windows.wad.client")  # both ship the fonts
+_FONTS_BIN = "ux/fonts"
+_FONT_WADS = ("UI.wad.client", "Bootstrap.windows.wad.client")
 
 
 def _font_strings(v: Value, out: Set[str]) -> None:
@@ -754,12 +584,6 @@ def _font_strings(v: Value, out: Set[str]) -> None:
 
 
 def other_language_fonts(fonts_bin: bytes, locales: Set[str]) -> List[str]:
-    """The font files only other languages than *locales* (lowercase: fr_fr)
-    use, by the game's own description of its fonts: a font type lists a
-    default font and one per language (localeTypes). A font is another
-    language's when every mention of it is in an entry of a language that is
-    not the client's; a default font, a font family's, or one named anywhere
-    else (the fallback for other alphabets) is not."""
     pb = PropBin.parse(fonts_bin)
     locale_types, locale_name = fnv1a("localeTypes"), fnv1a("localeName")
     used: Set[str] = set()
@@ -767,7 +591,7 @@ def other_language_fonts(fonts_bin: bytes, locales: Set[str]) -> List[str]:
     for i in range(pb.object_count):
         blob = pb.objects[i].lower()
         if b".ttf" not in blob and b".otf" not in blob and b".ttc" not in blob:
-            continue  # names no font: not read
+            continue
         obj = decode_object(pb.classes[i], pb.objects[i])
         for field in obj.fields:
             entries = field.value.data[1] if field.name == locale_types and field.value.kind in CONTAINERS else None
@@ -786,11 +610,6 @@ def other_language_fonts(fonts_bin: bytes, locales: Set[str]) -> List[str]:
 
 
 def font_hosts(builder) -> Tuple[List[Tuple[str, int, dict, str]], Dict[Tuple[str, int], List[Tuple[str, dict]]]]:
-    """The slots of the fonts this client's language never loads (several MB
-    each: what a custom skin's mesh or voice pack needs), in UI.wad.client,
-    with their twins in the other WAD shipping the fonts: a file hosted there
-    is written in both, whichever the game reads. A font whose two copies
-    differ is not borrowed. None when the fonts' description cannot be read."""
     from .build import _wkey
 
     wads = [w for w in (builder.game_wad(n) for n in _FONT_WADS) if w]
@@ -808,7 +627,7 @@ def font_hosts(builder) -> Tuple[List[Tuple[str, int, dict, str]], Dict[Tuple[st
         if holds_patch(chunk):
             return [], {}
         names = other_language_fonts(decompress(chunk), locales)
-    except Exception as exc:  # noqa: BLE001 - no font slots, then: nothing else depends on them
+    except Exception as exc:
         log.debug(f"[WADALIGN] The game's fonts could not be read ({exc}): no font slot is borrowed")
         return [], {}
     rows, twins = [], {}
@@ -837,10 +656,6 @@ def font_hosts(builder) -> Tuple[List[Tuple[str, int, dict, str]], Dict[Tuple[st
 
 
 class HostPool:
-    """The slots a custom mod's files may borrow: Global.wad.client's
-    (host_slots.json, checked against the game's table), plus those a placer
-    adds for one package (with_slots). Rows: (path, path hash, slot, WAD)."""
-
     def __init__(self, global_toc: dict, shared_offsets: Set[int], wad: str = ""):
         try:
             paths = json.loads(HOST_SLOTS_FILE.read_text(encoding="utf-8"))["slots"]
@@ -853,22 +668,13 @@ class HostPool:
             e = global_toc.get(ph)
             if e and e["type"] == 3 and not e["dup"] and e["off"] not in shared_offsets:
                 self.slots.append((p, ph, e, wad))
-        # The slots every package may take, split in two sides by their path's
-        # hash: a champion's mods (skins) take theirs from one, the others from
-        # the other, so two placements made apart (plans.py) do not take the
-        # same slot. A slot added for one package (with_slots) has no side.
         self.shared: Set[Tuple[str, int]] = {(r[3], r[1]) for r in self.slots}
-        # A slot's twins: the same file at the same path in other WADs (the
-        # game ships its fonts in two). What is written in one goes in them all
         self.twins: Dict[Tuple[str, int], List[Tuple[str, dict]]] = {}
         self._index()
 
     def with_slots(self, extra: List[Tuple[str, int, dict, str]],
                    twins: Optional[Dict[Tuple[str, int], List[Tuple[str, dict]]]] = None,
                    shared: bool = False) -> "HostPool":
-        """This pool and *extra* slots (zstd or uncompressed), with their
-        *twins* ({(WAD, path hash): [(WAD, slot)]}). *shared*: every package
-        may take them (they get a side); else they are one package's own."""
         pool = object.__new__(HostPool)
         known = {(r[3], r[1]) for r in self.slots}
         added = [r for r in extra if (r[3], r[1]) not in known]
@@ -879,13 +685,10 @@ class HostPool:
         return pool
 
     def on_side(self, wad: str, ph: int, side: int) -> bool:
-        """Whether a package of *side* takes this slot first: its own (added
-        for it), or a shared one of its side."""
         return (wad, ph) not in self.shared or (ph >> 3) & 1 == side
 
     def _index(self) -> None:
         self.slots.sort(key=lambda r: (r[2]["usz"], r[2]["csz"]))
-        # (slot, its budget for a frame) by extension, each sorted by size
         self._by_ext: Dict[str, Tuple[List[int], List[Tuple[str, int, dict, str, int]]]] = {}
         groups: Dict[str, List[Tuple[str, int, dict, str, int]]] = {"": []}
         for p, ph, e, wad in self.slots:
@@ -897,12 +700,6 @@ class HostPool:
 
     def candidates(self, size: int, frame_len: int, free, ext: Optional[str] = None,
                    head: bytes = b"", side: Optional[int] = None) -> Iterable[Tuple[str, int, dict, str]]:
-        """Free slots (*free*(WAD, path hash)) that hold *size* bytes whose frame
-        is *frame_len* bytes, smallest first: those of extension *ext* first,
-        then any other. An uncompressed slot holds the file itself, when its
-        kind (*head*: its first bytes) allows it (raw_slot_takes). With a
-        *side*, the slots of that side come first, the other side's only after
-        (when its own has none left that holds the file)."""
         need = frame_len + 8
         order = ([ext] if ext and ext in self._by_ext else []) + [""]
         for own in ((True, False) if side is not None else (None,)):
@@ -923,74 +720,47 @@ class HostPool:
 
 
 def _is_sound_pack(data: bytes) -> bool:
-    """A Wwise pack of sounds (.wpk): "r3d2", then its version (an animation
-    or a mesh of the same first bytes goes on with letters)."""
     return data[:4] == b"r3d2" and not data[4:8].isalpha()
 
 
 def _host_order(data: bytes) -> Tuple[int, int]:
-    """The order hosted files are given slots in. Banks first: only a slot of
-    their kind takes them. Then what the model shows (textures, meshes,
-    animations), then the packs of sounds: only a few slots hold a file of
-    several MB, and a model missing a texture is broken where a missing voice
-    is silent. Within each, the biggest first: it has the fewest slots that
-    hold it, and each file takes the smallest that does."""
     kind = 0 if data[:4] == b"BKHD" else 2 if _is_sound_pack(data) else 1
     return kind, -len(data)
 
 
 class DeferredMisfit(ValueError):
-    """A hosted file did not fit the slot chosen for it: the package is placed
-    again with each hosted file made, and its slot checked, one by one."""
+    pass
 
 
 class ModPlacer:
-    """Places one custom mod for a PatchBuilder: what it would write, and the
-    slots it takes (the builder keeps them only when the whole mod is placed)."""
-
     def __init__(self, builder, used_pool: Set[int], used_slots: Set[Tuple[str, int]], label: str,
                  defer: bool = True):
         self.b = builder
-        self.defer = defer  # hosted files' bytes made at the end, in parallel
+        self.defer = defer
         self.used_pool = used_pool
         self.used_slots = used_slots
-        self.held_by_others: Set[Tuple[str, int]] = set()  # its files a package placed before it changes
+        self.held_by_others: Set[Tuple[str, int]] = set()
         self.label = label
         self.chunks: List[Tuple[str, dict, bytes]] = []
-        # Hosted files whose slot is chosen and whose bytes are made at the end,
-        # in parallel: (WAD, slot, payload, key, dummy index, the slot's path hash)
         self._deferred: List[Tuple[str, dict, bytes, str, int, int]] = []
-        self._frames: Dict[bytes, int] = {}  # sha256 -> length of the file's level-3 frame
-        # The map's main BIN as this mod leaves it (the builder's until then),
-        # and whether GameData rebuilt it (it is then placed with its particle
-        # definitions hosted, see PatchBuilder.patch)
+        self._frames: Dict[bytes, int] = {}
         self.map_bin = builder.map_bin
         self.map_rebuilt = False
-        # The slots this package may borrow: the builder's, and those place()
-        # adds for it (the files the skins it replaces no longer name)
         self._pool: Optional[HostPool] = None
-        # Which side of the shared slots it takes first (HostPool): 0 for a
-        # champion's mod, 1 for any other (and for the map's BIN)
         self.side = 1
-        # Sound bank slots of its champions that its skins do not reach (other
-        # skins' banks): lent to its banks only (_host_bank)
         self._lent_banks: List[Tuple[str, int, dict, str]] = []
 
-    # -- helpers
 
     def _hosts(self) -> HostPool:
         return self._pool if self._pool is not None else self.b.host_pool()
 
     def _free(self, wad: str, ph: int) -> bool:
-        """Whether no package took this borrowable slot: Global's are kept by
-        path hash (used_pool), any other WAD's with the slots written in place."""
         from .build import _wkey
 
         if not wad or _wkey(wad) == _wkey(self.b.global_wad):
             return ph not in self.used_pool
         if (_wkey(wad), ph) in self.used_slots:
             return False
-        # Its twins are written with it (a font is in two WADs): they must be free too
         return all((_wkey(twin_wad), ph) not in self.used_slots
                    for twin_wad, _slot in self._hosts().twins.get((_wkey(wad), ph), ()))
 
@@ -1005,7 +775,6 @@ class ModPlacer:
                 self.used_slots.add((_wkey(twin_wad), ph))
 
     def _write_twins(self, wad: str, ph: int, aligned: bytes) -> None:
-        """The bytes written in a borrowed slot, in its twins too."""
         from .build import _wkey
 
         for twin_wad, twin_slot in self._hosts().twins.get((_wkey(wad), ph), ()) if wad else ():
@@ -1027,21 +796,14 @@ class ModPlacer:
         self.chunks.append((wad, slot, self._made(slot, payload, key, dummy_index, thorough)))
 
     def _made(self, slot: dict, payload: bytes, key: str, dummy_index: int, thorough: bool = False) -> bytes:
-        """*payload*'s bytes for *slot*: raw in an uncompressed slot, else as a
-        padded zstd frame aligned to the slot (ValueError: it does not fit).
-        *thorough*: a big file tries the slow levels too (a file that has no
-        other place than this slot: the game's own was compressed that hard)."""
         if slot["type"] == 0:
-            if payload[:4] == b"BKHD":  # its own slot: the bank keeps its ID
+            if payload[:4] == b"BKHD":
                 return self.b.chunks.aligned_raw_bnk(payload, slot, None, key)
             if not raw_slot_takes(payload, slot["usz"]):
                 raise ValueError(f"{key}: an uncompressed slot does not take this file")
             return self.b.chunks.aligned_raw(payload, slot, key)
-        # A big file only tries the fast levels: the slower ones take seconds,
-        # and a file that does not fit then is hosted instead
         big = len(payload) >= _FAST_ONLY_ABOVE
         max_level = 22 if thorough or not big else 9
-        # Compressed with the settings for the file's own size: the padding then adds a few bytes
         return self.b.chunks.aligned(pad_payload(payload, slot["usz"], dummy_index), slot, key,
                                      min_level=19 if thorough and big else 3,
                                      zero_filler=True, max_level=max_level, size_hint=len(payload))[0]
@@ -1056,7 +818,6 @@ class ModPlacer:
         return self._frames[digest]
 
     def _measure(self, datas: List[bytes]) -> None:
-        """The frame lengths of many files at once (zstd works in parallel)."""
         todo = {hashlib.sha256(d).digest(): d for d in datas}
         todo = {k: d for k, d in todo.items() if k not in self._frames}
         if len(todo) < 4:
@@ -1066,16 +827,12 @@ class ModPlacer:
                 self._frames[k] = n
 
     def _host_later(self, data: bytes, key: str, ext: Optional[str] = None) -> Optional[str]:
-        """A borrowed slot for *data*, its bytes made later (finish): its path,
-        or None when none holds it. The slot is one its padded frame surely fits."""
         if not self.defer:
             return self._host(data, key, ext)
         frame_len = self._frame_len(data)
         dummy_index = 1000 * (len(self.chunks) + len(self._deferred) + 1)
         for path, ph, slot, wad in self._hosts().candidates(len(data), frame_len, self._free, ext, data[:4],
                                                              self.side):
-            # Zero padding adds a few bytes per 128 KiB block, and changes how the
-            # file's last block compresses (at most 216 B over 3,800 mods' files)
             margin = 512 + 8 * ((slot["usz"] - len(data)) // (128 * 1024) + 1)
             if slot["type"] == 3 and prefix_budget(slot["csz"]) < frame_len + 8 + margin:
                 continue
@@ -1085,7 +842,6 @@ class ModPlacer:
         return None
 
     def finish(self) -> None:
-        """Makes the deferred hosted files' bytes, in parallel."""
         jobs, self._deferred = self._deferred, []
         if not jobs:
             return
@@ -1103,28 +859,20 @@ class ModPlacer:
             self._write_twins(wad, ph, aligned)
 
     def _host(self, data: bytes, key: str, ext: Optional[str] = None) -> Optional[str]:
-        """Write *data* into a borrowed slot; its path, or None when none holds it.
-        A slot of the file's own extension (*ext*) is preferred."""
-        frame_len = self._frame_len(data)  # a slot that holds this always takes the file
-        # Its padding objects never share a path with the BIN linking it, nor a sibling part
+        frame_len = self._frame_len(data)
         dummy_index = 1000 * (len(self.chunks) + 1)
         for path, ph, slot, wad in self._hosts().candidates(len(data), frame_len, self._free, ext, data[:4],
                                                              self.side):
             try:
                 self._write(wad or self.b.global_wad, slot, data, f"{key}|{ph}", dummy_index)
             except ValueError:
-                continue  # its compressed bytes do not fit this one
+                continue
             self._claim(wad, ph)
             self._write_twins(wad, ph, self.chunks[-1][2])
             return path
         return None
 
     def _report_unplaced(self, unplaced: List[Tuple[ModFile, str]]) -> None:
-        """Files that replace a game file, nothing names, and their own slot
-        does not take: left out. One of a champion's WAD that no BIN of the
-        game names either, by name or by hash, is a file the game does not
-        use: leaving it out changes nothing in game, and it is not told as a
-        missing part."""
         by_wad: Dict[str, Set[int]] = {}
         for f, wad in unplaced:
             if "champions" in os.path.normcase(wad).split(os.sep):
@@ -1142,8 +890,6 @@ class ModPlacer:
                 log.warning(f"[WADALIGN] {self.label}: left out {f.ph:#018x}: it does not fit and nothing names it")
 
     def _host_smaller(self, data: bytes, key: str, name: str, ext: Optional[str]) -> Optional[str]:
-        """A borrowed slot for a smaller size of the texture *data* (its largest
-        sizes left out), when no slot holds it whole; None otherwise."""
         for smaller, w, h in smaller_textures(data):
             host = self._host_file(smaller, key, name, ext)
             if host is not None:
@@ -1153,24 +899,11 @@ class ModPlacer:
         return None
 
     def _host_file(self, data: bytes, key: str, name: str, ext: Optional[str]) -> Optional[str]:
-        """A borrowed slot for the file *name*: a Wwise bank's is one of its kind
-        (_host_bank) and nothing else. In game, an events bank in a slot of
-        another kind loaded no event, and an audio bank in a font's slot played
-        no sound, the game's own banks included."""
         if data[:4] == b"BKHD":
             return self._host_bank(data, name, "mod|bank")
         return self._host_later(data, key, ext)
 
     def _host_bank(self, data: bytes, name: str, key: str) -> Optional[str]:
-        """A Wwise bank in a borrowed slot of its kind (_bank_kind), the smallest
-        that holds it: the slot of the same file name first (the one its skin
-        frees), then the others its skins free, then other skins' of its
-        champion (nothing loads them while its skin is played), then those the
-        map lends (MAP_EVENTS_DONORS: an events bank's slot, or for an audio
-        bank the audio bank beside it). Under another name the bank is renamed
-        as Wwise would have built it there. An uncompressed slot, as audio
-        banks' are, takes it with its header padded (ChunkMaker.aligned_raw_bnk).
-        Its path, or None when none holds it."""
         from .build import MAP_EVENTS_DONORS
 
         kind = _bank_kind(name)
@@ -1192,7 +925,7 @@ class ModPlacer:
         tiers.sort(key=lambda tr: (tr[1][0].lower().rsplit("/", 1)[-1] != base, tr[0], tr[1][2]["usz"]))
         for tier, (path, ph, slot, wad) in tiers:
             if tier == 2:
-                self.b.map_dependent = True  # a slot this map lends: another map's differ
+                self.b.map_dependent = True
             if not self._free(wad, ph):
                 continue
             try:
@@ -1201,16 +934,14 @@ class ModPlacer:
                 else:
                     aligned = self.b.chunks.aligned_bnk(data, slot, path, f"{key}|{ph}")[0]
             except ValueError:
-                continue  # it does not fit this one
+                continue
             self._claim(wad, ph)
             self.chunks.append((wad or self.b.global_wad, slot, aligned))
             return path
-        self.b.map_dependent = True  # left out here: another map may lend a slot that holds it
+        self.b.map_dependent = True
         return None
 
     def _place_bin(self, wad: str, ph: int, slot: dict, data: bytes) -> bool:
-        """A BIN at its own path: in its slot, or with part of its objects hosted
-        in Global and linked from it (see place_hosted)."""
         if not self._take(wad, ph):
             log.warning(f"[WADALIGN] {self.label}: another mod already changes {ph:#018x}")
             return False
@@ -1222,17 +953,6 @@ class ModPlacer:
         return False
 
     def place_hosted(self, wad: str, ph: int, slot: dict, data: bytes) -> bool:
-        """Writes a BIN to its slot, hosting objects in Global when it does not fit:
-
-        1. the whole BIN in its own slot;
-        2. its particle definitions (VfxSystemDefinitionData) hosted, every other
-           object kept in its own slot: a map's BIN must keep its map skins and
-           game modes there (the game reads them before it follows links), and
-           particle definitions are most of its size;
-        3. its biggest objects hosted, until the rest fits;
-        4. every object hosted, its slot only linking them (not for a map's BIN).
-
-        Never the interface's (links_borrowed_files)."""
         try:
             self._write(wad, slot, data, f"mod|bin|{ph}")
             return True
@@ -1268,7 +988,6 @@ class ModPlacer:
     def _host_objects(self, wad: str, ph: int, slot: dict, pb: PropBin, objects, hosted: Set[int]) -> bool:
         from .build import split_prop
 
-        # The first part carries the BIN's own links: they still load first
         part_bin = PropBin(pb.version, list(pb.dependencies), [objects[i][0] for i in sorted(hosted)],
                            [objects[i][1] for i in sorted(hosted)]).to_bytes()
         keep = [o for i, o in enumerate(objects) if i not in hosted]
@@ -1282,7 +1001,6 @@ class ModPlacer:
                     break
                 links.append(host)
             else:
-                # Linked files load before the BIN's own objects, in order
                 deps = [h.encode("latin1") for h in links]
                 stub = PropBin(pb.version, deps, [c for c, _o in keep], [o for _c, o in keep]).to_bytes()
                 try:
@@ -1291,7 +1009,6 @@ class ModPlacer:
                               f"{len(links)} borrowed slot(s), {len(keep)} in its own")
                     return True
                 except ValueError:
-                    # What stays does not fit its slot: more parts only add links
                     self._restore(taken)
                     del self.chunks[written:]
                     return False
@@ -1300,7 +1017,6 @@ class ModPlacer:
         return False
 
     def _restore(self, taken: Tuple[Set[int], Set[Tuple[str, int]]]) -> None:
-        """The borrowed and written slots back to what *taken* noted."""
         self.used_pool.clear()
         self.used_pool.update(taken[0])
         self.used_slots.clear()
@@ -1319,8 +1035,6 @@ class ModPlacer:
         missing = {h for h, s in mod_names.items() if h not in have and "." in s.rsplit("/", 1)[-1]}
         if not missing:
             return []
-        # Only other champions' WADs: the game loads the mod's own champion's
-        # (every language), the map's and Global
         def champion(w: str) -> Optional[str]:
             parts = os.path.normcase(w).split(os.sep)
             return os.path.basename(w).split(".")[0].lower() if "champions" in parts else None
@@ -1336,10 +1050,8 @@ class ModPlacer:
             log.info(f"[WADALIGN] {self.label}: {len(out)} file(s) it names come from other game WADs: brought along")
         return out
 
-    # -- files the game already has, and slots a replaced skin frees
 
     def _same_as_own(self, located: List[Tuple[ModFile, str, dict]]) -> Set[Tuple[str, int]]:
-        """(WAD, path hash) of the files whose bytes are the game's own at their path."""
         out: Set[Tuple[str, int]] = set()
         by_wad: Dict[str, List[Tuple[ModFile, dict]]] = {}
         for f, wad, slot in located:
@@ -1351,7 +1063,6 @@ class ModPlacer:
                     fh.seek(slot["off"])
                     chunk = fh.read(slot["csz"])
                     if slot["type"] == 0:
-                        # An empty bank made for another language is the game's own (_same_empty_bank)
                         same = chunk == f.data or _same_empty_bank(f.data, chunk)
                     else:
                         same = (not holds_patch(chunk) and _starts_with(chunk, 64) == f.data[:64]
@@ -1361,9 +1072,6 @@ class ModPlacer:
         return out
 
     def _copy_wads(self, targets: Dict[str, Tuple[dict, Set[int]]], champions: Set[str]) -> List[str]:
-        """The WADs whose files a mod's copies are looked for in: those it goes
-        in, their language's base WAD, its champions' every WAD (their voices
-        are in a language's), and Global (all loaded with them)."""
         wads = list(targets)
         for w in targets:
             base = self.b.base_wad(w)
@@ -1376,10 +1084,6 @@ class ModPlacer:
 
     def _game_copies(self, files: List[ModFile], wads: List[str],
                      mine: Set[Tuple[str, int]] = frozenset()) -> Dict[int, Tuple[str, int]]:
-        """{path hash: (game WAD, path hash)} of the *files* byte-identical to
-        a file of *wads* at another path: one this build took, or *mine* (the
-        files this package replaces), is no copy to point at. A borrowable one
-        is, once reserved (_reserve)."""
         by_size: Dict[int, List[ModFile]] = {}
         for f in files:
             by_size.setdefault(len(f.data), []).append(f)
@@ -1427,16 +1131,12 @@ class ModPlacer:
         return found
 
     def _reserve(self, wad: str, ph: int) -> None:
-        """A game file this package points at instead of writing it: no other
-        package writes its slot in this build, nor in one reusing this
-        placement (it is among the slots the placement takes)."""
         if self._wkey(wad) == self._wkey(self.b.global_wad):
             self.used_pool.add(ph)
         else:
             self.used_slots.add((self._wkey(wad), ph))
 
     def _lendable(self) -> Set[Tuple[str, int]]:
-        """(WAD, path hash) of every slot a package may borrow, their twins too."""
         hosts = self._hosts()
         out = {(self._wkey(r[3] or self.b.global_wad), r[1]) for r in hosts.slots}
         for (_wkey, ph), twins in hosts.twins.items():
@@ -1444,8 +1144,6 @@ class ModPlacer:
         return out
 
     def _game_name(self, wad: str, ph: int) -> Optional[str]:
-        """The path a BIN of *wad*, or of its language's base WAD, names the
-        file *ph* by (Global's BINs are not searched: too many to read for a name)."""
         if self._wkey(wad) == self._wkey(self.b.global_wad):
             return None
         for w in (wad, self.b.base_wad(wad)):
@@ -1456,16 +1154,6 @@ class ModPlacer:
 
     def _freed_slots(self, mod: Dict[int, bytes], follow: Dict[int, int],
                      champions: Set[str]) -> Tuple[List[Tuple[str, int, dict, str]], List[Tuple[str, int, dict, str]]]:
-        """Slots of a champion's WADs the game's versions of the skin BINs this
-        mod replaces name (through their links and references), and its own
-        versions do not: nothing loads them while its skin is played. Only
-        files named by path (a BIN names a moved file by its new path), never
-        BINs, and only slots no package took. *follow*: the mod's copies of
-        game files, and the game files they stand for.
-
-        With them, the sound bank slots of the same WADs that its versions do
-        not reach either (other skins' banks, as the skin rules lend): kept
-        apart, for its banks only."""
         out: List[Tuple[str, int, dict, str]] = []
         lent: List[Tuple[str, int, dict, str]] = []
         for champion, wads in self.b.champion_wads(champions).items():
@@ -1511,7 +1199,6 @@ class ModPlacer:
                             or (self._wkey(w), ph) in self.used_slots):
                         continue
                     out.append((name, ph, e, w))
-            # Other skins' banks: named by the champion's BINs, reached by none of its versions
             named: Dict[int, str] = {}
             for w in wads:
                 for ph, refs in bin_index(w, self.b._slots(w)[0], self.b.check).items():
@@ -1529,17 +1216,7 @@ class ModPlacer:
         return out, lent
 
 
-    # -- GameData
-
     def apply_gamedata(self, path: Path, files: List[ModFile], which: str = "all") -> List[ModFile]:
-        """*files* with the BINs the package's GameData edits: its own copy of a
-        BIN when it has one, else the game's. The map's main BIN goes to the
-        builder's (self.map_bin): skins edit it too.
-
-        *which* limits the edits to the package's own files ("own") or to the
-        game's BINs it does not carry ("game"): a skin's own are edited before
-        the skin is placed, the game's after it.
-        """
         from .gamedata import apply_edits, entry_hash, read_declarations
 
         try:
@@ -1553,13 +1230,12 @@ class ModPlacer:
         mod_wads = [w for w in (self.b.game_wad(f.wad) for f in files) if w]
         index = self.b.game_index()
         reader = self.b.game_reader()
-        # The edits of each BIN: (game WAD, chunk) -> [(where, body)], in order
         jobs: Dict[Tuple[str, int], List[Tuple[str, dict]]] = {}
         for m in modules:
             if m.target is not None:
                 ph = m.target_hash()
                 holders = [w for w in dict.fromkeys(mod_wads) if ph in self.b._slots(w)[0]]
-                if not holders:  # the first game WAD holding it
+                if not holders:
                     holders = [w for w in [next((w for w in index.wads() if ph in self.b._slots(w)[0]), None)] if w]
                 if not holders:
                     log.info(f"[WADALIGN] {self.label}: GameData {m.label}: the game has no {m.target}")
@@ -1612,7 +1288,6 @@ class ModPlacer:
         return out
 
     def _is_map_bin(self, wad: str, ph: int) -> bool:
-        """Whether (wad, ph) is the main BIN of the map this game is on."""
         if self.b.map_id is None:
             return False
         name = f"data/maps/shipping/map{self.b.map_id}/map{self.b.map_id}.bin"
@@ -1628,28 +1303,23 @@ class ModPlacer:
         self.map_bin = (self.map_bin[0], self.map_bin[1], self.map_bin[2], data)
         self.map_rebuilt = True
 
-    # -- the mod
 
     def place(self, files: List[ModFile]) -> None:
-        # Where each file goes: (game WAD path, its table, the slot) per file
         targets: Dict[str, Tuple[dict, Set[int]]] = {}
         located: List[Tuple[ModFile, str, dict]] = []
-        new: List[ModFile] = []  # files at paths the game does not have
-        blocked: Set[Tuple[str, int]] = set()  # files whose own slot cannot take them
-        champions: Set[str] = set()  # those whose WADs it goes in
-        other_maps = 0  # its files for the WADs of maps this game is not on
-        siblings: Dict[str, Tuple[dict, Set[int]]] = {}  # the tables of WADs looked in for a path
+        new: List[ModFile] = []
+        blocked: Set[Tuple[str, int]] = set()
+        champions: Set[str] = set()
+        other_maps = 0
+        siblings: Dict[str, Tuple[dict, Set[int]]] = {}
         for f in files:
             wad = self.b.game_wad(f.wad)
             if wad is None:
                 log.info(f"[WADALIGN] {self.label}: the game has no {f.wad}: its files are left out")
                 continue
-            # Another map's WADs are not loaded in this game: placing its files
-            # there would only take slots this map's files need (an announcer
-            # ships its banks for every map)
             of_map = _MAP_WAD.match(os.path.basename(wad))
             if of_map:
-                self.b.map_dependent = True  # a map's own file: placed on that map only
+                self.b.map_dependent = True
             if of_map and self.b.map_id is not None and int(of_map.group("map")) != self.b.map_id:
                 other_maps += 1
                 continue
@@ -1660,10 +1330,6 @@ class ModPlacer:
             toc, shared = targets[wad]
             slot = toc.get(f.ph)
             if slot is None:
-                # The game may have this path in another of the champion's (or
-                # the map's) WADs: a mod often packs the voices with the rest,
-                # where the game keeps them in the language's WAD. Its own slot
-                # is there
                 for other in self.b.sibling_wads(wad):
                     if other not in siblings:
                         siblings[other] = self.b._slots(other)
@@ -1677,19 +1343,13 @@ class ModPlacer:
                 new.append(f)
                 continue
             if slot["dup"] or slot["off"] in shared or slot["type"] != 3:
-                # Its own slot cannot take it (others share its data, or it is
-                # stored uncompressed): it is hosted, and what names it pointed there
                 if f.data[:4] == b"PROP":
                     new.append(f)
                     continue
                 blocked.add((self._wkey(wad), f.ph))
             located.append((f, wad, slot))
-        # Data entries share (a winter map's scenery under two map skins) is
-        # written once when the package replaces every one of them with the
-        # same bytes: that is what it asks for
         blocked -= self._shared_by_all(located, targets, blocked)
         located = self._in_the_games_format(located)
-        # A file the same as the game's own at its path: nothing to write
         same = self._same_as_own(located)
         if same:
             located = [item for item in located if (self._wkey(item[1]), item[0].ph) not in same]
@@ -1709,22 +1369,15 @@ class ModPlacer:
         bins = [(f, wad, slot) for f, wad, slot in located if f.data[:4] == b"PROP"]
         others = [(f, wad, slot) for f, wad, slot in located if f.data[:4] != b"PROP"]
 
-        # The paths every BIN involved names: the mod's own BINs and the game's
-        redirects: Dict[int, str] = {}  # path hash -> the path to load instead
+        redirects: Dict[int, str] = {}
         mod_names: Dict[int, str] = {}
         mod_bins = [f.data for f, _, _ in bins] + [f.data for f in new if f.data[:4] == b"PROP"]
         for data in mod_bins:
             self.b.check()
             mod_names.update(prop_strings(data, self.b.check))
-        # Files the mod's BINs name that neither the mod nor the WADs it goes in
-        # have, but another game WAD has (a particle another champion ships):
-        # brought along, as files new to these WADs
         new += self._borrowed_from_game(mod_names, files, targets)
 
-        # A file at a new path that is a copy of a game file (mods move the game's
-        # files they use under their own folder): the BINs naming it are pointed
-        # at the game's own copy, and it takes no slot
-        follow: Dict[int, int] = {}  # its path hash -> the game copy's
+        follow: Dict[int, int] = {}
         copy_wads = self._copy_wads(targets, champions)
         mine = {(self._wkey(wad), f.ph) for f, wad, _slot in located}
         copies = self._game_copies(new, copy_wads, mine)
@@ -1734,7 +1387,7 @@ class ModPlacer:
             wad, game_ph = copies[f.ph]
             name = self._game_name(wad, game_ph)
             if name is None:
-                if f.ph in mod_names:  # named by text: only the copy's own path would do
+                if f.ph in mod_names:
                     continue
                 name = f"#{game_ph:016x}.{_EXT_OF_MAGIC.get(f.data[:4], 'bin')}"
             self._reserve(wad, game_ph)
@@ -1745,15 +1398,9 @@ class ModPlacer:
             log.info(f"[WADALIGN] {self.label}: {len(follow)} of its files are copies of the game's: "
                      "pointed at the game's own")
 
-        # A TEX is written as a DDS (tex_as_dds): every one that does not fill
-        # its slot exactly is padded, which the game misreads. One that fills
-        # its own slot exactly stays as it is (a DDS, with its longer header,
-        # would not fit there); it becomes a DDS if it has to be hosted
         new = [_as_dds(f) for f in new]
         others = [(f if _fills_its_slot(f, slot) else _as_dds(f), wad, slot) for f, wad, slot in others]
 
-        # The slots of the files the skins it replaces named and no longer do
-        # (their base mesh, textures and sounds): this package may borrow them
         freed, self._lent_banks = self._freed_slots(
             {f.ph: f.data for f in new + [item[0] for item in located]}, follow, champions)
         if freed:
@@ -1761,7 +1408,6 @@ class ModPlacer:
             log.info(f"[WADALIGN] {self.label}: {len(freed)} slot(s) its skins no longer use "
                      f"({sum(r[2]['usz'] for r in freed) / 1e6:.1f} MB) take its files first")
 
-        # Files a BIN names by hash (a file value: the XXH64 of the path) and not by text
         unnamed = {f.ph: f for f in new + [item[0] for item in others] if f.ph not in mod_names}
         unnamed_hashes = wanted_hashes(unnamed)
         for data in mod_bins:
@@ -1769,31 +1415,25 @@ class ModPlacer:
                 mod_names[h] = f"#{h:016x}.{_EXT_OF_MAGIC.get(unnamed[h].data[:4], 'bin')}"
 
         def names_of(wad: str, ph: int) -> List[Tuple[str, int, str]]:
-            """(WAD, BIN path hash, string) of the game BINs naming *ph*: those of
-            *wad*, and of its language's base WAD (Map11 for Map11.fr_FR)."""
             refs = [(wad, b_ph, s) for b_ph, s in bin_index(wad, self.b._slots(wad)[0], self.b.check).get(ph, [])]
             base = self.b.base_wad(wad)
             if base and base != wad:
                 refs += [(base, b_ph, s) for b_ph, s in bin_index(base, self.b._slots(base)[0], self.b.check).get(ph, [])]
             return refs
 
-        # Other files: same bytes are written once
         groups: Dict[bytes, List[Tuple[ModFile, str, dict]]] = {}
         for item in others:
             groups.setdefault(hashlib.sha256(item[0].data).digest(), []).append(item)
-        game_refs: Set[Tuple[str, int]] = set()  # (WAD, BIN path hash) of game BINs naming moved files
-        to_host: List[Tuple[bytes, list]] = []  # (bytes, the files of them something names) no own slot holds
-        written_at: Dict[Tuple[str, int], bytes] = {}  # (WAD, data offset) -> the bytes written there
-        unplaced: List[Tuple[ModFile, str]] = []  # files nothing names whose own slot does not take them
-        # Replaced files whose bytes the game already has at another path (a
-        # font mod that puts the game's own Chinese font in place of others):
-        # what names them is pointed there, and nothing is written
+        game_refs: Set[Tuple[str, int]] = set()
+        to_host: List[Tuple[bytes, list]] = []
+        written_at: Dict[Tuple[str, int], bytes] = {}
+        unplaced: List[Tuple[ModFile, str]] = []
         replaced_copies = self._game_copies([g[0][0] for g in groups.values()], copy_wads, mine)
         lendable = self._lendable()
         for group in groups.values():
             self.b.check()
             data = group[0][0].data
-            named = []  # (its path, item) for the members something names
+            named = []
             for item in group:
                 f, wad, _ = item
                 refs = names_of(wad, f.ph)
@@ -1803,9 +1443,6 @@ class ModPlacer:
                          payload: Optional[bytes] = None) -> bool:
                 data_here = data if payload is None else payload
                 if (self._wkey(wad), f.ph) in blocked:
-                    # Stored uncompressed (a voice pack, an audio bank), and no
-                    # other entry shares its data: written as it is, when its
-                    # kind allows it (_made)
                     if slot["type"] != 0 or slot["dup"] or slot["off"] in targets[wad][1]:
                         return False
                     if not self._take(wad, f.ph):
@@ -1818,21 +1455,17 @@ class ModPlacer:
                         return False
                 at = (self._wkey(wad), slot["off"])
                 if written_at.get(at) == data_here:
-                    # Data it shares with another entry, written already
                     return self._take(wad, f.ph)
                 if self._fits(slot, data_here) and self._take(wad, f.ph):
                     try:
                         self._write(wad, slot, data_here, f"mod|file|{f.ph}", thorough=thorough)
                         written_at[at] = data_here
                         return True
-                    except ValueError:  # its compressed bytes do not fit
+                    except ValueError:
                         self.used_slots.discard((self._wkey(wad), f.ph))
                 return False
 
-            # A file nothing names stays at its own path, or is left out: nothing
-            # could be pointed elsewhere
             for name, (f, wad, slot), _refs in named:
-                # Its own slot is its only place: the slow levels too, before it is left out
                 if not name and not in_place(f, wad, slot) and not in_place(f, wad, slot, thorough=True):
                     smaller = next((t for t in smaller_textures(data) if in_place(f, wad, slot, payload=t[0])), None)
                     if smaller is not None:
@@ -1853,11 +1486,6 @@ class ModPlacer:
                 log.info(f"[WADALIGN] {self.label}: {len(moved)} of its files are the game's {copy_name}: "
                          "pointed there")
                 continue
-            # The others: their bytes go once, into the smallest of their own slots
-            # that holds them (aligning costs time in proportion to the slot's
-            # size), else into a borrowed slot; every other one is then pointed
-            # there. A slot packages may borrow comes last: it may be the only
-            # one big enough for a file that has no slot of its own
             home = None
             for name, (f, wad, slot), _refs in sorted(
                     moved, key=lambda r: ((self._wkey(r[1][1]), r[1][0].ph) in lendable,
@@ -1866,9 +1494,6 @@ class ModPlacer:
                     home = (name, f.ph)
                     break
             if home is None:
-                # No slot of its own holds it: it is hosted with the new files,
-                # in the order that gives the scarce big slots to what needs them
-                # (a TEX as a DDS: a host slot is not its size)
                 to_host.append(((tex_as_dds(data) or data) if data[:4] == b"TEX\x00" else data, moved))
                 continue
             for name, (f, wad, slot), refs in moved:
@@ -1878,9 +1503,6 @@ class ModPlacer:
 
         self._report_unplaced(unplaced)
 
-        # Files at paths the game does not have (a custom skin's own meshes and
-        # textures): hosted, and the BINs naming them pointed there. Those of
-        # the same bytes go once; a file nothing names is left out
         new_groups: Dict[bytes, List[ModFile]] = {}
         for f in new:
             new_groups.setdefault(hashlib.sha256(f.data).digest(), []).append(f)
@@ -1888,8 +1510,6 @@ class ModPlacer:
         self._measure([g[0].data for g in new_groups.values() if g[0].data[:4] != b"PROP"
                        and any(mod_names.get(f.ph) for f in g)])
         unnamed = 0
-        # Every file to host, the new ones and those no own slot holds, in the
-        # order of _host_order: the few big slots go to what the model shows
         hosting: List[Tuple[bytes, Optional[List[ModFile]], Optional[list]]] = (
             [(g[0].data, g, None) for g in new_groups.values() if g[0].data[:4] != b"PROP"]
             + [(data, None, moved) for data, moved in to_host])
@@ -1940,13 +1560,11 @@ class ModPlacer:
         if unnamed:
             log.debug(f"[WADALIGN] {self.label}: left out {unnamed} new file(s) nothing names")
 
-        # The mod's BINs, pointed at the moved files
         replaced: Set[Tuple[str, int]] = set()
         for f, wad, slot in bins:
             data = self._repointed(f.data, redirects)
             self._place_bin(wad, f.ph, slot, data)
             replaced.add((self._wkey(wad), f.ph))
-        # The game's BINs that name a moved file
         if redirects:
             for (wad, bin_ph) in sorted(game_refs, key=lambda k: (k[0], k[1])):
                 if (self._wkey(wad), bin_ph) in replaced:
@@ -1973,17 +1591,12 @@ class ModPlacer:
 
             own = {(_wkey(wad), f.ph) for f, wad, _slot in located}
             if own and not new and own <= self.held_by_others:
-                # The skin a custom skin is put on, when the custom skin has
-                # all its files: what it would show, the custom skin shows
                 raise ValueError("the packages placed before it change all of its files")
             raise ValueError("none of its files could be placed")
         log.info(f"[WADALIGN] Placed {self.label}: {len(self.chunks)} slot(s), {len(redirects)} file(s) moved")
 
     def _shared_by_all(self, located: List[Tuple[ModFile, str, dict]], targets: Dict[str, Tuple[dict, Set[int]]],
                        blocked: Set[Tuple[str, int]]) -> Set[Tuple[str, int]]:
-        """Of the *blocked* files whose own slot holds data other entries share,
-        those whose sharers this package all replaces with the same bytes:
-        writing the data once gives each what the package asks for."""
         mine = {(self._wkey(wad), f.ph): f.data for f, wad, _slot in located}
         sharers: Dict[Tuple[str, int], List[int]] = {}
         free: Set[Tuple[str, int]] = set()
@@ -2002,11 +1615,6 @@ class ModPlacer:
         return free
 
     def _in_the_games_format(self, located: List[Tuple[ModFile, str, dict]]) -> List[Tuple[ModFile, str, dict]]:
-        """*located* with each texture a mod stores uncompressed written as
-        the game stores its own at that path (textures.py): DXT5, the same
-        image a quarter of the size, which fills its own slot exactly. Only
-        one too big for its slot, where the game's own is DXT5 of the same
-        width and height without mipmaps."""
         out, converted = [], 0
         for f, wad, slot in located:
             info = tex_info(f.data) if len(f.data) > slot["usz"] and slot["type"] == 3 else None
@@ -2038,17 +1646,11 @@ class ModPlacer:
 
     @staticmethod
     def _repointed(data: bytes, redirects: Dict[int, str]) -> bytes:
-        """A BIN with its references to moved files pointed at where they are
-        now: path strings (any case), file hashes (XXH64 of the path) and
-        links. Only the objects holding one are rewritten."""
         if not redirects or data[:4] != b"PROP":
             return data
         pb = PropBin.parse(data)
         found = path_strings(data)
         file_values = hash_offsets(data, set(redirects))
-        # What this BIN names of the moved files is all its result depends on:
-        # the same BIN with the same moves (the next map, the same mod placed
-        # around other mods) is not rewritten again
         moved = {path_hash(text) for _at, text in found} | {h for _at, h in file_values}
         moved.update(path_hash(d.decode("latin1")) for d in pb.dependencies)
         moves = tuple(sorted((h, redirects[h]) for h in moved if h in redirects))
@@ -2064,13 +1666,11 @@ class ModPlacer:
 
     @staticmethod
     def _repoint(data: bytes, pb: PropBin, found, file_values, redirects: Dict[int, str]) -> bytes:
-        # Where each object's bytes are in the BIN
         starts, pos = [], data.find(pb.objects[0]) if pb.objects else 0
         for blob in pb.objects:
             pos = data.find(blob, pos)
             starts.append(pos)
             pos += len(blob)
-        # The objects to rewrite, and where in each its values to replace are
         hit: Dict[int, List[int]] = {}
         strings: Dict[bytes, bytes] = {}
         for at, text in found:
@@ -2098,7 +1698,7 @@ class ModPlacer:
         for i in sorted(i for i in hit if i >= 0):
             blob = pb.objects[i]
             out = rewrite_paths(blob, strings, files, sorted(hit[i]))
-            if out is None:  # 8-byte hashes: the full reading
+            if out is None:
                 obj = decode_object(pb.classes[i], blob)
                 if any([_repoint_value(f.value, str_text, files) for f in obj.fields]):
                     out = encode_object(obj)

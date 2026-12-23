@@ -30,8 +30,6 @@ METADATA = {
     "license": {"type": "spdx", "spdx_id": "MIT"},
 }
 
-# Appendix A of docs/design/modpkg.md in LeagueToolkit/league-mod: a package
-# written by the reference writer (ltk_modpkg 0.9.2)
 REFERENCE_PACKAGE = bytes.fromhex(
     "5f6d6f64706b675f010000000000000002000000010000000400000062617365"
     "00000000020000005f6d6574615f2f696e666f2e6d73677061636b0044415441"
@@ -48,8 +46,6 @@ REFERENCE_PACKAGE = bytes.fromhex(
     "656e736582a474797065a473706478a7737064785f6964a34d495468656c6c6f"
 )
 
-# Packed by league-mod 0.2.1 (November 2025): no WAD table, each path starts
-# with its WAD and the path hash covers the whole path
 LEGACY_PACKAGE = bytes.fromhex(
     "5f6d6f64706b675f010000000000000003000000010000000400000062617365"
     "0000000003000000616174726f782e7761642e636c69656e745c646174615c63"
@@ -71,7 +67,6 @@ LEGACY_PACKAGE = bytes.fromhex(
     "0068656c6c6f28b52ffd0058190000686578"
 )
 
-# Packed by league-mod 0.2.0 (September 2025): metadata inline in the header
 EARLY_PACKAGE = bytes.fromhex(
     "5f6d6f64706b675f010000000000000002000000010000000400000062617365"
     "0000000002000000616174726f782e7761642e636c69656e745c646174615c63"
@@ -98,7 +93,6 @@ class Chunk(NamedTuple):
 
 
 def msgpack(value) -> bytes:
-    """Just enough of a MessagePack writer for metadata documents"""
     if value is None:
         return b"\xc0"
     if isinstance(value, bool):
@@ -114,7 +108,6 @@ def msgpack(value) -> bytes:
 
 
 def build_package(chunks, layers=(("base", 0),), metadata=METADATA, tweak=None) -> bytes:
-    """Write a format version 1 package; *tweak* may edit each record's fields"""
     chunks = list(chunks)
     if metadata is not None:
         chunks.insert(0, Chunk("_meta_/info.msgpack", msgpack(metadata), layer=None, wad=None))
@@ -197,9 +190,7 @@ class ModpkgFormatTests(unittest.TestCase):
         package = ModPackage(build_package([
             Chunk(SKIN0, b"skin" * 1000, zstd=True),
             Chunk("ASSETS/Characters/Aatrox/Skins/Base/Aatrox.TEX", b"texture", wad="Aatrox.wad.client"),
-            # Hex-named: the path hash is the value the name spells
             Chunk("0123456789abcdef.dds", b"unknown", path_hash=0x0123456789ABCDEF),
-            # One file shared by two WADs lands in both
             Chunk("data/shared.bin", b"shared", wad="map11.wad.client"),
             Chunk("data/shared.bin", b"shared", wad="map12.wad.client"),
             Chunk("assets/hd.tex", b"hd", layer="high-res"),
@@ -235,7 +226,6 @@ class ModpkgFormatTests(unittest.TestCase):
         info = json.loads(dict(package.iter_files())["META/info.json"])
         self.assertEqual(info, {"Name": "", "Author": "", "Version": "", "Description": ""})
 
-        # Early packages named the chunk _meta_/metadata.msgpack
         legacy = ModPackage(build_package([
             Chunk(SKIN0, b"skin"),
             Chunk("_meta_/metadata.msgpack", msgpack({"name": "legacy"}), layer=None, wad=None),
@@ -250,7 +240,6 @@ class ModpkgFormatTests(unittest.TestCase):
             ModPackage(build_package([Chunk(SKIN0, b"x", wad="../../pwned.wad.client")]))
         with self.assertRaises(ModpkgError):
             ModPackage(build_package([Chunk(SKIN0, b"x")], layers=(("base", 0), ("..", 1))))
-        # Only real escapes are refused
         ModPackage(build_package([Chunk("..bin", b"x"), Chunk("./a/b..c", b"y")]))
 
     def test_refuses_damaged_packages(self):
@@ -317,16 +306,16 @@ class MsgpackTests(unittest.TestCase):
     def test_decodes_the_formats_a_document_can_use(self):
         data = (
             b"\x8a"
-            b"\xa1a\x7f"                                  # positive fixint
-            b"\xa1b\xff"                                  # negative fixint
-            b"\xa1c\xd1\xfc\x18"                          # int16
-            b"\xa1d\xcd\x01\x00"                          # uint16
-            b"\xa1e\xcb" + struct.pack(">d", 1.5) +       # float64
-            b"\xa1f\xc4\x02\x00\x01"                      # bin8
-            b"\xa1g\xd6\x01\x00\x00\x00\x00"              # fixext4, skipped
-            b"\xa1h\xdc\x00\x02\xc3\xc2"                  # array16
-            b"\xa1i\xda\x00\x03\xc3\xa9t"                 # str16
-            b"\xa1j\xde\x00\x01\xa1k\xc0"                 # map16
+            b"\xa1a\x7f"
+            b"\xa1b\xff"
+            b"\xa1c\xd1\xfc\x18"
+            b"\xa1d\xcd\x01\x00"
+            b"\xa1e\xcb" + struct.pack(">d", 1.5) +
+            b"\xa1f\xc4\x02\x00\x01"
+            b"\xa1g\xd6\x01\x00\x00\x00\x00"
+            b"\xa1h\xdc\x00\x02\xc3\xc2"
+            b"\xa1i\xda\x00\x03\xc3\xa9t"
+            b"\xa1j\xde\x00\x01\xa1k\xc0"
         )
         self.assertEqual(_unpack_msgpack(data), {
             "a": 127, "b": -1, "c": -1000, "d": 256, "e": 1.5, "f": b"\x00\x01",
@@ -340,8 +329,6 @@ class MsgpackTests(unittest.TestCase):
 
 
 class ModpkgModTests(unittest.TestCase):
-    """.modpkg files are custom mods like .zip and .fantome archives"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -373,7 +360,6 @@ class ModpkgModTests(unittest.TestCase):
         storage = ModStorageService(mods_root=self.root / "mods")
         archive, mod_name, _ = storage.import_mod_file(266, self.package, [266001])
         self.assertEqual(mod_name, "old-aatrox_1.2.0")
-        # Stored as it came: Dalia reads the package from its table of contents
         self.assertEqual(archive.name, "old-aatrox_1.2.0.modpkg")
         with ModFiles(archive) as files:
             self.assertEqual(files.read(f"WAD/aatrox.wad.client/{SKIN0_HASH:016x}.bin"), b"skin" * 1000)
@@ -386,7 +372,6 @@ class ModpkgModTests(unittest.TestCase):
             self.assertTrue(files.is_file("META/info.json"))
 
     def test_a_categorys_package_is_stored_as_it_came_and_never_unpacked(self):
-        """Dalia reads a .modpkg from its table of contents: it is stored as it came"""
         storage = ModStorageService(mods_root=self.root / "mods")
         with patch("injection.mods.storage.extract_mod_archive", side_effect=AssertionError("unpacked")), \
                 patch("injection.mods.mod_facts.extract_modpkg", side_effect=AssertionError("unpacked")):
@@ -400,7 +385,6 @@ class ModpkgModTests(unittest.TestCase):
         self.assertEqual((mod.identity, mod.source), (f"voiceover/{stored.name}", DaliaFile.at(stored)))
 
     def test_a_custom_skins_package_is_stored_as_it_came_too(self):
-        """The injection reads a .modpkg's layers as they are: converting it lost them"""
         storage = ModStorageService(mods_root=self.root / "mods")
         with patch("injection.mods.storage.extract_mod_archive", side_effect=AssertionError("unpacked")):
             archive, *_ = storage.import_mod_file(266, self.package, [266001])
@@ -409,7 +393,6 @@ class ModpkgModTests(unittest.TestCase):
         self.assertEqual(archive.read_bytes(), self.package.read_bytes())
 
     def test_a_renamed_skin_package_keeps_what_dalia_knows_of_it(self):
-        """It has no ZIP index to be found by: the file the user picked is what is stored"""
         storage = ModStorageService(mods_root=self.root / "mods")
         archive, *_ = storage.import_mod_file(266, self.package, [266001])
         renamed = archive.with_name("renamed.modpkg")
@@ -429,14 +412,13 @@ class ModpkgModTests(unittest.TestCase):
         )
 
     def test_links_into_the_injection_folder_as_it_is(self):
-        """Dalia unpacked a .modpkg into a cache, then packed it again"""
         dest = self.root / "injection" / "mods" / self.package.stem
         dest.parent.mkdir(parents=True)
 
         link_or_extract(self.package, dest)
 
         self.assertTrue(os.path.samefile(dest, self.package), "a hard link, whatever its size")
-        with ModFiles(dest) as files:  # no extension there: known by its content
+        with ModFiles(dest) as files:
             self.assertTrue(files.is_archive)
             self.assertTrue(files.is_file("META/info.json"))
             self.assertTrue(files.is_file(f"WAD/aatrox.wad.client/{SKIN0_HASH:016x}.bin"))

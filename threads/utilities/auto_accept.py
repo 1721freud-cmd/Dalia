@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Auto accept: accepts a found match one second after it shows up, unless the
-player already answered it.
-"""
-
 import threading
 
 from config import get_config_option, set_config_option
@@ -35,7 +28,6 @@ class AutoAccept:
         log.info(f"[MATCH] Auto accept {'on' if enabled else 'off'}")
 
     def on_ready_check(self, check) -> None:
-        """The client published the found match: it does so again every second"""
         with self._lock:
             if not self.enabled or self._timer or not _unanswered(check):
                 return
@@ -45,14 +37,13 @@ class AutoAccept:
 
     def _accept(self) -> None:
         try:
-            # A second went by: the player may have answered, or turned this off
             if self.enabled and _unanswered(self.lcu.get(READY_CHECK, use_cache=False)):
                 response = self.lcu.post(f"{READY_CHECK}/accept")
                 if response is not None and response.ok:
                     log.info("[MATCH] Match accepted")
                 else:
                     log.warning("[MATCH] The client did not accept the match")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.warning(f"[MATCH] Could not accept the match: {e}")
         finally:
             with self._lock:

@@ -1,33 +1,3 @@
-"""Closed-form suffix solver for XXH3_64 (unseeded, lengths from 32 bytes).
-
-Given a byte prefix, a target total length, and a target 64-bit xxh3_64 digest,
-computes a suffix (e.g., inside a zstd skippable frame) such that:
-    xxhash.xxh3_64_intdigest(prefix + suffix) == target_hash
-
-Five closed-form constructions are used, chosen from the chunk length:
-
-* small (total_len == 32, or 48 <= total_len <= 128):
-    The final 16 bytes, which no other round group reads, are solved directly.
-
-* mid   (129 <= total_len <= 240):
-    A disjoint 16-byte round window is solved, through the mid-size
-    construction's avalanche when it sits in the first eight rounds.
-
-* tail  (total_len - last_start >= 192):
-    The four lane words at the start of the last partial block are solved
-    directly. Nothing follows them but additive stripe updates, so no
-    scramble has to be undone.
-
-* block (shorter tail, at least one full 1024-byte block):
-    The same four lane words are placed in the last full block, two stripes
-    apart, and the solution is pushed through that block's scramble by
-    inverting it. Needed when the final 64-byte stripe would otherwise
-    overlap the solved window.
-
-The tail, block and last32 constructions rewrite exactly 32 bytes, small and
-mid 16. Every construction leaves the caller's prefix untouched: the prefix
-must end before the solved window.
-"""
 import argparse
 import os
 import struct
@@ -74,24 +44,16 @@ def _acc_512(acc: list[int], data: bytes | bytearray | memoryview, sec: bytes, s
         acc[i] = (acc[i] + (dk & 0xFFFFFFFF) * (dk >> 32)) & M64
 
 
-# The keys of the 16 stripes of a block, lane by lane: stripe s uses the secret from byte 8*s
 _STRIPE_KEYS = np.array([struct.unpack_from("<8Q", XXH3_K_SECRET, s * 8) for s in range(16)], dtype=np.uint64)
 _LOW32 = np.uint64(0xFFFFFFFF)
 _SHIFT32 = np.uint64(32)
 _SWAP = [1, 0, 3, 2, 5, 4, 7, 6]
 
 
-_BLOCK_BATCH = 256  # 256 KiB of blocks per numpy pass
+_BLOCK_BATCH = 256
 
 
 def _iter_block_sums(buf: bytes | bytearray, first: int, last: int):
-    """What the 16 stripes of each full block in [first, last) add to the 8 lanes.
-
-    Within a block the stripes only add to the accumulator (the scramble comes
-    at the block's end), so all of them are summed at once, with numpy's
-    wrapping 64-bit arithmetic: what _acc_512 does, stripe by stripe. Blocks
-    are walked in batches, so a large buffer never makes one huge temporary.
-    """
     if last <= first:
         return
     mv = memoryview(buf)
@@ -105,12 +67,10 @@ def _iter_block_sums(buf: bytes | bytearray, first: int, last: int):
 
 
 def _block_sums(buf: bytes | bytearray, first: int, last: int) -> list[list[int]]:
-    """All of _iter_block_sums, as a list."""
     return list(_iter_block_sums(buf, first, last))
 
 
 def _accumulate_blocks(acc: list[int], buf: bytes | bytearray, first: int, last: int) -> None:
-    """Run the full blocks [first, last) through *acc*: their stripes, then the scramble."""
     keys = struct.unpack_from("<8Q", XXH3_K_SECRET, 128)
     for sums in _iter_block_sums(buf, first, last):
         for i in range(8):
@@ -153,7 +113,6 @@ def _acc_init() -> list[int]:
 
 
 def _target_mix(target_hash: int, total_len: int, acc: list[int]) -> int:
-    """Value the (acc[0], acc[1]) merge term must produce, given the others."""
     target_res = _inv_avalanche(target_hash)
     other_mix = (total_len * PRIME64_1) & M64
     for i in range(1, 4):
@@ -174,12 +133,6 @@ def _write_window(
     k0_b: int,
     k1_b: int,
 ) -> None:
-    """Write the four lane words that add `delta0` to acc[0] and `delta1` to acc[1].
-
-    Every word is built so that XOR with its lane key zeroes one 32-bit half,
-    making the 32x32 product term vanish. The two halves of each delta are then
-    carried by words in stripes `a` and `b`, whose keys differ.
-    """
     t0 = (delta0 - (k1_a & 0xFFFFFFFF) - ((k1_b >> 32) << 32)) & M64
     d1_a = ((t0 >> 32) << 32) | (k1_a & 0xFFFFFFFF)
     d1_b = (k1_b & 0xFFFFFFFF00000000) | (t0 & 0xFFFFFFFF)
@@ -193,7 +146,6 @@ def _write_window(
 
 
 def _tail_plan(total_len: int, last_start: int, prefix_len: int) -> tuple[int, int] | None:
-    """Pick two consecutive stripes in the last partial block, after the prefix."""
     nb_stripes = ((total_len - 1) - last_start) // 64
     s0 = max(0, (prefix_len - last_start + 63) // 64)
     s1 = s0 + 1
@@ -219,7 +171,6 @@ def _solve_tail(
     mv = memoryview(buf)
     nb_stripes = ((total_len - 1) - last_start) // 64
     for s in range(nb_stripes):
-        # Lanes 0 and 1 of the chosen stripes are solved directly below.
         start_lane = 2 if s in (s0, s1) else 0
         _acc_512(
             acc,
@@ -260,7 +211,6 @@ def _solve_block(
     last_start: int,
     prefix_len: int,
 ) -> None:
-    # Pick two consecutive stripes in the last full block that start after the prefix.
     base = (nb_blocks - 1) * 1024
     s0 = 0
     while base + s0 * 64 < prefix_len:
@@ -296,8 +246,6 @@ def _solve_block(
     want_acc0 = target_mix0 ^ k0
     want_acc1 = 1 ^ k1
 
-    # The reference `acc` excludes the window. Move the wanted values back
-    # through the partially added partial block, then through the scramble.
     sk0 = struct.unpack_from("<Q", XXH3_K_SECRET, 128)[0]
     sk1 = struct.unpack_from("<Q", XXH3_K_SECRET, 136)[0]
     d0 = (want_acc0 - acc[0]) & M64
@@ -321,7 +269,6 @@ def _mul128_fold64(a: int, b: int) -> int:
 
 
 def _last32_ok(total_len: int, prefix_len: int) -> bool:
-    """True when the final 32 bytes don't overlap the last regular stripe."""
     return (total_len - 1) % 64 >= 31 and prefix_len <= total_len - 32
 
 
@@ -343,7 +290,6 @@ def _solve_last32(
     nb_blocks: int,
     last_start: int,
 ) -> None:
-    """Solve the final 32 bytes (lanes 4..7 of the overlapping end stripe)."""
     _accumulate_blocks(acc, buf, 0, nb_blocks)
 
     mv = memoryview(buf)
@@ -404,7 +350,6 @@ def _mix16(buf: bytes | bytearray | memoryview, off: int, sec_off: int) -> int:
 
 
 def _solve_small(buf: bytearray, total_len: int, target_hash: int) -> None:
-    """Solve the disjoint final 16 bytes for total_len == 32 or 48 <= total_len <= 128."""
     acc = (total_len * PRIME64_1) & M64
     if total_len > 32:
         if total_len > 64:
@@ -419,7 +364,6 @@ def _solve_small(buf: bytearray, total_len: int, target_hash: int) -> None:
 
 
 def _solve_mid(buf: bytearray, total_len: int, target_hash: int) -> None:
-    """Solve a disjoint 16-byte round window for 129 <= total_len <= 240."""
     nb = total_len // 16
     slot_i = (total_len - 32) // 16
     if slot_i >= 8:
@@ -450,7 +394,6 @@ def _solve_mid(buf: bytearray, total_len: int, target_hash: int) -> None:
 
 
 def choose_construction(prefix_len: int, total_len: int) -> str | None:
-    """Return "small", "mid", "tail", "block", "last32", or None for an unusable length."""
     if total_len > 240:
         nb_blocks = (total_len - 1) // 1024
         last_start = nb_blocks * 1024
@@ -473,12 +416,6 @@ def solve_xxh3_64_at_block(
     target_hash: int,
     solve_block: int,
 ) -> bytes:
-    """Solve 32 bytes at stripes (0, 1) of any full 1024-byte block `solve_block`.
-
-    Walks backwards through every subsequent 1024-byte block's scramble so the
-    32 solved bytes can sit inside an interior padding region (e.g., Wwise BKHD)
-    while leaving the rest of the file untouched.
-    """
     out = bytearray(buf)
     total_len = len(out)
     nb_blocks = (total_len - 1) // 1024
@@ -543,11 +480,6 @@ def solve_xxh3_64_suffix(
     *,
     zero_filler: bool = False,
 ) -> bytes:
-    """Return a `total_len`-byte buffer starting with `prefix` whose xxh3_64 equals `target_hash`.
-
-    `filler` gives the bytes after the prefix; without it they are random, or
-    zeros when `zero_filler` is set (the solver then only writes its window).
-    """
     mode = choose_construction(len(prefix), total_len)
     if mode is None:
         nb_blocks = (total_len - 1) // 1024
@@ -585,7 +517,7 @@ def solve_xxh3_64_suffix(
         nb_blocks = (total_len - 1) // 1024
         last_start = nb_blocks * 1024
         _solve_block(acc, buf, total_len, target_hash, nb_blocks, last_start, len(prefix))
-    else:  # last32
+    else:
         nb_blocks = (total_len - 1) // 1024
         last_start = nb_blocks * 1024
         _solve_last32(acc, buf, total_len, target_hash, nb_blocks, last_start)

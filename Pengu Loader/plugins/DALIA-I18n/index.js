@@ -1,13 +1,8 @@
-/**
- * @name DALIA-I18n
- * @description Language of Dalia's menus: the League client's, else English
- */
 (function initDaliaI18n() {
   const LOG_PREFIX = "[DALIA-I18n]";
   const CACHE_KEY = "dalia_i18n";
   const EVENT_CHANGED = "dalia-i18n-changed";
 
-  // Texts are keyed by their English version, which is also the fallback
   let state = { language: "en", direction: "ltr", strings: {} };
 
   function format(text, vars) {
@@ -37,12 +32,10 @@
     }
   }
 
-  // Last loaded texts, so menus built before Dalia answers already speak the language
   try {
     const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
     if (cached) apply(cached, false);
   } catch (e) {
-    // no cache yet
   }
 
   async function load() {
@@ -71,7 +64,6 @@
     },
   });
 
-  // Load once the bridge is up, again whenever it reconnects or the language changes
   let attached = false;
   const attach = () => {
     const bridge = window.__daliaBridge;
@@ -82,7 +74,6 @@
     if (attached) return;
     attached = true;
     bridge.subscribe("language-changed", load);
-    // onReady fires now if connected, then on every reconnect
     if (typeof bridge.onReady === "function") bridge.onReady(load);
     else load();
   };

@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-LCU Swiftplay Support
-Handles Swiftplay-specific lobby data and champion selection
-"""
-
 from typing import Optional
 
 from config import LCU_API_TIMEOUT_S
@@ -17,26 +10,12 @@ log = get_logger()
 
 
 class LCUSwiftplay:
-    """Handles Swiftplay-specific operations"""
-    
     def __init__(self, api, game_mode):
-        """Initialize Swiftplay handler
-        
-        Args:
-            api: LCUAPI instance
-            game_mode: LCUGameMode instance
-        """
         self.api = api
         self.game_mode = game_mode
     
     def get_swiftplay_lobby_data(self) -> Optional[dict]:
-        """Get Swiftplay lobby data with champion selection
-        
-        Returns:
-            Lobby data dict or None if not found
-        """
         try:
-            # Try different endpoints that might contain Swiftplay lobby data
             endpoints = [
                 "/lol-lobby/v2/lobby",
                 "/lol-lobby/v2/lobby/matchmaking/search-state",
@@ -47,7 +26,6 @@ class LCUSwiftplay:
                 try:
                     data = self.api.get(endpoint)
                     if data and isinstance(data, dict):
-                        # Check if this looks like Swiftplay lobby data
                         if self._is_swiftplay_lobby_data(data):
                             return data
                 except Exception as e:
@@ -60,14 +38,11 @@ class LCUSwiftplay:
             return None
     
     def _is_swiftplay_lobby_data(self, data: dict) -> bool:
-        """Check if the data looks like Swiftplay lobby data"""
         try:
-            # Look for indicators that this is Swiftplay lobby data
             if "gameMode" in data and isinstance(data.get("gameMode"), str) and data.get("gameMode").upper() in SWIFTPLAY_MODES:
                 log.debug("Found Swiftplay-like game mode in lobby data")
                 return True
             
-            # Check for a lobby-pick queue ID (Swiftplay 480, Quickplay 490)
             if "queueId" in data:
                 queue_id = data.get("queueId")
                 log.debug(f"Found queue ID: {queue_id}")
@@ -75,7 +50,6 @@ class LCUSwiftplay:
                     log.debug(f"Queue ID {queue_id} indicates Swiftplay mode")
                     return True
             
-            # If we're already detected as Swiftplay mode, any lobby data is likely Swiftplay
             if self.game_mode.is_swiftplay:
                 log.debug("Already in Swiftplay mode, treating lobby data as Swiftplay")
                 return True
@@ -86,7 +60,6 @@ class LCUSwiftplay:
             return False
     
     def get_swiftplay_champion_selection(self) -> Optional[dict]:
-        """Get champion selection data from Swiftplay lobby (single champion - for backward compatibility)"""
         try:
             endpoints_to_try = [
                 "/lol-lobby/v2/lobby",
@@ -115,7 +88,6 @@ class LCUSwiftplay:
             return None
     
     def get_swiftplay_dual_champion_selection(self) -> Optional[dict]:
-        """Get both champion selections from Swiftplay lobby"""
         try:
             endpoints_to_try = [
                 "/lol-lobby/v2/lobby",
@@ -144,11 +116,9 @@ class LCUSwiftplay:
             return None
     
     def _extract_champion_selection_from_data(self, data: dict) -> Optional[dict]:
-        """Extract champion selection from lobby data"""
         try:
             from utils.core.utilities import get_champion_id_from_skin_id
 
-            # Helper to build champion selection dict when we have IDs
             def _build_selection(champ_id: int, skin_id: int, slot: Optional[dict] = None) -> Optional[dict]:
                 if champ_id <= 0 and skin_id > 0:
                     try:
@@ -172,7 +142,6 @@ class LCUSwiftplay:
                 log.debug(f"Resolved Swiftplay champion selection: {selection}")
                 return selection
 
-            # Method 1: Check localMember in lobby data
             local_member = data.get("localMember") if isinstance(data, dict) else None
             if isinstance(local_member, dict):
                 player_slots = local_member.get("playerSlots", []) or []
@@ -184,7 +153,6 @@ class LCUSwiftplay:
                     if selection:
                         return selection
 
-                # Fallback: look for selectedSkinId/primaryChampionId even without playerSlots
                 skin_id = int(local_member.get("selectedSkinId") or 0)
                 if skin_id <= 0:
                     skin_id = int(local_member.get("primarySkinId") or 0)
@@ -195,7 +163,6 @@ class LCUSwiftplay:
                 if selection:
                     return selection
 
-            # Method 2: Check members array for local player entry
             members = data.get("members") if isinstance(data, dict) else None
             if isinstance(members, list):
                 for member in members:
@@ -222,7 +189,6 @@ class LCUSwiftplay:
                     if selection:
                         return selection
 
-            # Method 3: Check gameConfig and fallback on map info (informational only)
             if isinstance(data, dict) and "gameConfig" in data:
                 game_config = data.get("gameConfig", {})
                 log.debug(f"Game config data: {game_config}")
@@ -234,23 +200,19 @@ class LCUSwiftplay:
             return None
     
     def _extract_dual_champion_selection_from_data(self, data: dict) -> Optional[dict]:
-        """Extract both champion selections from local player data only"""
         try:
             champions = []
             
-            # Check localMember for primary and secondary champions
             local_member = data.get("localMember")
             if local_member and isinstance(local_member, dict):
                 log.debug("Checking localMember for champion selections...")
                 
-                # Check for primaryChampionId and secondaryChampionId
                 primary_champion_id = local_member.get("primaryChampionId")
                 secondary_champion_id = local_member.get("secondaryChampionId")
                 
                 log.debug(f"Primary champion ID: {primary_champion_id}")
                 log.debug(f"Secondary champion ID: {secondary_champion_id}")
                 
-                # Add primary champion if exists
                 if primary_champion_id and primary_champion_id > 0:
                     primary_skin_id = 0
                     primary_position = ""
@@ -276,7 +238,6 @@ class LCUSwiftplay:
                     champions.append(champion_data)
                     log.info(f"Found PRIMARY champion: ID {primary_champion_id}, Skin {primary_skin_id}, Position {primary_position}")
                 
-                # Add secondary champion if exists
                 if secondary_champion_id and secondary_champion_id > 0:
                     secondary_skin_id = 0
                     secondary_position = ""
@@ -302,7 +263,6 @@ class LCUSwiftplay:
                     champions.append(champion_data)
                     log.info(f"Found SECONDARY champion: ID {secondary_champion_id}, Skin {secondary_skin_id}, Position {secondary_position}")
                 
-                # Fallback: Check playerSlots if primary/secondary not found
                 if not champions:
                     player_slots = local_member.get("playerSlots", [])
                     if isinstance(player_slots, list):
@@ -349,7 +309,6 @@ class LCUSwiftplay:
             return None
 
     def _get_chroma_id_map(self, champion_id: int) -> dict:
-        """Map each chroma of a champion to the skin it belongs to"""
         data = self.api.get(f"/lol-game-data/assets/v1/champions/{champion_id}.json", LCU_API_TIMEOUT_S)
         if not isinstance(data, dict):
             log.debug(f"[Swiftplay] No skin data for champion {champion_id}")
@@ -361,22 +320,6 @@ class LCUSwiftplay:
         }
 
     def force_base_skin_slots(self, skin_tracking: dict, owned_skin_ids: set = None) -> bool:
-        """Force base skins on swiftplay player slots for tracked champions.
-
-        Reads the current player slots, replaces ``skinId`` with the base
-        skin (``championId * 1000``) for every champion whose tracked skin
-        is **not** owned, and PUTs the modified slots back.
-
-        Args:
-            skin_tracking: ``{champion_id: custom_skin_id}`` mapping built
-                           by the skin processor during lobby.
-            owned_skin_ids: Set of skin IDs the player owns. Owned skins
-                            are left untouched, except a chroma whose skin
-                            is not owned (the client refuses it).
-
-        Returns:
-            True if the PUT succeeded, False otherwise.
-        """
         if not skin_tracking:
             return False
 
@@ -442,4 +385,3 @@ class LCUSwiftplay:
         except Exception as e:
             log.warning(f"[Swiftplay] Error forcing base skins: {e}")
             return False
-

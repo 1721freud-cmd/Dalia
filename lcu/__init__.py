@@ -1,11 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-League Client API package
-Main entry point for LCU functionality
-"""
-
-# Re-export main classes for backward compatibility
 from .core.client import LCU
 from .data.skin_scraper import LCUSkinScraper
 from .core.lockfile import Lockfile

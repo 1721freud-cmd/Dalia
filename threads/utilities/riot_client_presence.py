@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Riot Client presence: the Riot Client tells friends it is open on its own,
-apart from League, so hiding only League still shows the player online.
-"""
-
 import os
 from pathlib import Path
 from typing import Optional
@@ -28,15 +21,13 @@ def _request(method: str, path: str, body: Optional[dict] = None) -> requests.Re
 
 
 def set_state(puuid: str, state: str) -> bool:
-    """Show the Riot Client as *state* to friends. False when it could not be changed."""
     if not _lockfile().exists():
-        return True  # no Riot Client, nothing to show
+        return True
     try:
         presences = _request("GET", "/chat/v4/presences").json().get("presences") or []
         mine = next((p for p in presences if p.get("puuid") == puuid and p.get("product") == PRODUCT), None)
         if mine is None or mine.get("state") == state:
             return True
-        # Everything else of the presence stays as the Riot Client wrote it
         body = {key: mine.get(key) for key in ("msg", "private", "packedData", "parties")}
         body["shared"] = {key: mine.get(key)
                           for key in ("actor", "details", "location", "patchline", "platform", "product", "time")}

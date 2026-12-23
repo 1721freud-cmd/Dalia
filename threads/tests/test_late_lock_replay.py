@@ -9,9 +9,6 @@ MORDEKAISER = 82
 
 
 class LateLockReplayTests(unittest.TestCase):
-    """A champion already locked when Dalia picks up the champ select gets the
-    skin the client showed just before, so every plugin learns the new skin"""
-
     def setUp(self):
         self.monitor = LCUMonitorThread.__new__(LCUMonitorThread)
         self.monitor.state = SimpleNamespace(
@@ -23,7 +20,6 @@ class LateLockReplayTests(unittest.TestCase):
             ui_last_text_timestamp=time.monotonic(),
         )
         self.ui_thread = MagicMock()
-        # The locked champion's skins, as the late lock scraped them
         skins = {'Mordekaiser': 82000, 'PROJECT: Mordekaiser': 82044}
         self.monitor.skin_scraper = MagicMock()
         self.monitor.skin_scraper.find_skin_by_text.side_effect = lambda name: (
@@ -47,7 +43,6 @@ class LateLockReplayTests(unittest.TestCase):
         self.assertFalse(self._replayed())
 
     def test_a_skin_hovered_on_another_champion_is_not(self):
-        # Fuzzy matching would take it for PROJECT: Mordekaiser
         self.monitor.state.ui_last_text = 'PROJECT: Master Yi'
         self.assertFalse(self._replayed())
 

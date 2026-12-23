@@ -29,23 +29,18 @@ class ClassicIdTests(unittest.TestCase):
 
 
 class ClassicInjectionTests(unittest.TestCase):
-    """Rift Classic games inject the stored Classic skins (%LOCALAPPDATA%/Rose/classic)"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         root = Path(temp_dir.name)
         skins_dir, classic_dir = root / 'skins', root / 'classic'
         self._fantome(skins_dir / '1' / '1001' / '1001.fantome', 'regular')
-        # LeagueSkins' layout: classic/<Classic champion>/<regular ID, or Classic ID for Classic-only skins>
         self._fantome(classic_dir / '60001' / '1001' / '1001.fantome', 'classic')
         self._fantome(classic_dir / '60001' / '60001301' / '60001301.fantome', 'classic')
         self._fantome(classic_dir / '60001' / '60001301' / '60001302' / '60001302.fantome', 'classic')
         self._fantome(classic_dir / '60103' / '103001' / '103052' / '103052.fantome', 'classic')
-        # The repository's older tree under regular champion IDs is not used
         self._fantome(classic_dir / '1' / '1005' / '1005.fantome', 'classic')
 
-        # Only what inject_skin uses: no game or tools detection
         self.injector = SkinInjector.__new__(SkinInjector)
         self.injector.zips_dir, self.injector.classic_dir = skins_dir, classic_dir
         self.injector.zip_resolver = ZipResolver(skins_dir)
@@ -69,7 +64,6 @@ class ClassicInjectionTests(unittest.TestCase):
 
     def _injected(self):
         mods = self.apply.call_args.args[0]
-        # The skin archive is linked into the mods folder as it is, not extracted
         return mods, read_info(self.injector.mod_manager.mods_dir / mods[0])['Library']
 
     def test_classic_game_injects_the_stored_classic_skin(self):

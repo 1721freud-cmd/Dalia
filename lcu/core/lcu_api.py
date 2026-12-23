@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-LCU API Request Handler
-Handles HTTP requests to LCU API
-"""
-
 from typing import Any, Optional
 
 import threading
@@ -20,14 +13,7 @@ _CACHE_MISS = object()
 
 
 class LCUAPI:
-    """Handles HTTP requests to LCU API"""
-
     def __init__(self, connection):
-        """Initialize API handler
-
-        Args:
-            connection: LCUConnection instance
-        """
         self.connection = connection
         self._cache: dict[str, tuple[float, Any]] = {}
         self._cache_lock = threading.Lock()
@@ -50,13 +36,6 @@ class LCUAPI:
             self._cache[path] = (time.monotonic() + ttl, value)
 
     def invalidate(self, path_prefix: str = "") -> None:
-        """Invalidate cached GET responses.
-
-        Clears any cache entry whose path starts with ``path_prefix`` AND any
-        ancestor of ``path_prefix`` (since a PATCH/PUT on a child resource
-        logically mutates its parents too). Passing an empty string clears the
-        entire cache.
-        """
         with self._cache_lock:
             if not path_prefix:
                 self._cache.clear()
@@ -73,22 +52,6 @@ class LCUAPI:
 
     def get(self, path: str, timeout: float = 1.0,
             cache_ttl: Optional[float] = None, use_cache: bool = True) -> Optional[dict]:
-        """Make GET request to LCU API.
-
-        Responses are cached for ``cache_ttl`` seconds (default
-        ``LCU_GET_CACHE_TTL_S``) to de-duplicate bursty polls from multiple
-        threads hitting the same endpoint. Pass ``use_cache=False`` to bypass.
-
-        Args:
-            path: API endpoint path
-            timeout: Request timeout in seconds
-            cache_ttl: Override cache TTL in seconds (<= 0 disables caching for
-                this call)
-            use_cache: If False, skip the cache entirely (neither read nor write)
-
-        Returns:
-            JSON response as dict, or None if failed
-        """
         ttl = LCU_GET_CACHE_TTL_S if cache_ttl is None else cache_ttl
 
         if use_cache and ttl > 0:
@@ -134,17 +97,6 @@ class LCUAPI:
                 return None
     
     def put(self, path: str, json_data, timeout: float, headers: Optional[dict] = None) -> Optional[requests.Response]:
-        """Make PUT request to LCU API
-
-        Args:
-            path: API endpoint path
-            json_data: JSON-serializable data to send (dict or list)
-            timeout: Request timeout in seconds
-            headers: Optional extra headers to merge into the request
-
-        Returns:
-            Response object or None if failed
-        """
         if not self.connection.ok:
             self.connection.refresh_if_needed()
             if not self.connection.ok:
@@ -186,7 +138,6 @@ class LCUAPI:
                 return None
 
     def post(self, path: str, timeout: float) -> Optional[requests.Response]:
-        """Make POST request to LCU API, without a body. None if it failed"""
         self.connection.refresh_if_needed()
         if not self.connection.ok:
             return None
@@ -200,16 +151,6 @@ class LCUAPI:
             return None
 
     def patch(self, path: str, json_data: dict, timeout: float) -> Optional[requests.Response]:
-        """Make PATCH request to LCU API
-        
-        Args:
-            path: API endpoint path
-            json_data: JSON data to send
-            timeout: Request timeout in seconds
-            
-        Returns:
-            Response object or None if failed
-        """
         if not self.connection.ok:
             self.connection.refresh_if_needed()
             if not self.connection.ok:
@@ -250,4 +191,3 @@ class LCUAPI:
             except requests.exceptions.RequestException as e:
                 log.debug(f"[LCU] PATCH {path} failed after reconnecting: {e}")
                 return None
-

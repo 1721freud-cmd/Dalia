@@ -1,6 +1,3 @@
-"""Dalia keeps mods as the archives they came as: nothing is unpacked to be
-packed again (a voiceover pack took a minute, every game)."""
-
 import hashlib
 import json
 import os
@@ -22,7 +19,6 @@ from utils.core import historic, mod_historic
 from utils.core.junction import link_or_extract
 
 PNG = b"\x89PNG\r\n\x1a\npreview"
-# The library id of a mod only LTK Manager held (version 1.5.10 and older)
 MOVED_ID = "5e9b2219-f49f-4cf1-bc7e-774fb43e1349"
 
 
@@ -35,7 +31,6 @@ def make_archive(path, files):
 
 
 def add_entries(manifest_path, mods, **root):
-    """Add *mods* to a manifest (and *root* to its root), as Dalia wrote them."""
     payload = (json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists()
                else {"version": 1, "mods": {}})
     payload["mods"].update(mods)
@@ -69,7 +64,7 @@ class TempCase(unittest.TestCase):
 
 class ModFilesTests(TempCase):
     def test_an_archive_reads_as_its_folder_would(self):
-        archive = make_archive(self.root / "vo", VOICEOVER)  # no extension, as in the mods folder
+        archive = make_archive(self.root / "vo", VOICEOVER)
         folder = make_folder(self.root / "folder", VOICEOVER)
 
         self.assertTrue(is_mod_archive(archive))
@@ -77,7 +72,7 @@ class ModFilesTests(TempCase):
         for mod in (archive, folder):
             with self.subTest(mod=mod.name), ModFiles(mod) as files:
                 self.assertEqual(sorted(files.children("WAD")), ["Ahri.ko_KR.wad.client", "Map11.wad.client"])
-                self.assertTrue(files.is_file("wad/ahri.KO_KR.wad.client"))  # as Windows compares paths
+                self.assertTrue(files.is_file("wad/ahri.KO_KR.wad.client"))
                 self.assertTrue(files.is_dir("WAD/Map11.wad.client"))
                 self.assertFalse(files.is_file("WAD/Map11.wad.client"))
                 self.assertEqual(files.files_under("WAD/Map11.wad.client"), ["WAD/Map11.wad.client/data/loose.bin"])
@@ -102,7 +97,7 @@ class LinkTests(TempCase):
         link_or_extract(source, dest)
 
         self.assertTrue(dest.is_file())
-        self.assertTrue(os.path.samefile(source, dest))  # a hard link: no copy, whatever the size
+        self.assertTrue(os.path.samefile(source, dest))
         self.assertFalse(cache.exists())
 
     def test_a_skin_archive_is_linked_under_the_skins_name(self):
@@ -112,7 +107,7 @@ class LinkTests(TempCase):
 
         self.assertEqual(linked, self.root / "injection" / "mods" / "1001")
         self.assertTrue(os.path.samefile(skin, linked))
-        linked.unlink()  # the injection's cleanup removes the link only
+        linked.unlink()
         self.assertTrue(skin.is_file())
 
 
@@ -129,7 +124,7 @@ class StorageTests(TempCase):
         self.assertEqual(name, "VO Korean")
         self.assertEqual(stored, self.service.mods_root / "voiceover" / "VO Korean.fantome")
         self.assertEqual(stored.read_bytes(), source.read_bytes())
-        self.assertEqual(stored.with_suffix(".png").read_bytes(), PNG)  # for the mods UI
+        self.assertEqual(stored.with_suffix(".png").read_bytes(), PNG)
         listed = self.service.list_mods_for_category("voiceover")
         self.assertEqual([(m["name"], m["path"]) for m in listed], [("VO Korean", "voiceover/VO Korean.fantome")])
 
@@ -144,11 +139,9 @@ class StorageTests(TempCase):
 
         with ModFiles(stored) as files:
             self.assertEqual(files.read("WAD/Map11.wad.client"), b"map")
-            # Named after the mod, as its folder named it, not after where it was unpacked
             self.assertEqual(json.loads(files.read("metadata.json")), {"name": "Rift"})
 
     def deflated(self, name="VO.fantome"):
-        """A voiceover pack whose packed WADs are deflated, as mods are shared"""
         source = self.root / "Downloads" / name
         source.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -157,7 +150,6 @@ class StorageTests(TempCase):
         return source
 
     def test_a_fantome_with_deflated_wads_is_stored_as_it_came(self):
-        """Dalia rewrote it to store its packed WADs uncompressed (25 s for 3 GB)"""
         source = self.deflated()
 
         stored, *_ = self.service.import_category_mod_file("voiceover", source)
@@ -207,15 +199,10 @@ class StorageTests(TempCase):
 
         self.assertEqual(image, stored.with_suffix(".png"))
         self.assertEqual(image.read_bytes(), PNG + b"new")
-        self.assertEqual(stored.read_bytes(), before)  # the archive stays as it was added
-
+        self.assertEqual(stored.read_bytes(), before)
 
 
 class AddTests(TempCase):
-    """An added mod is registered with what Dalia needs to know about it, read
-    once. Its name is its own in its folder; the same mod added again is
-    another mod"""
-
     def setUp(self):
         super().setUp()
         self.service = ModStorageService(self.root / "mods")
@@ -232,8 +219,6 @@ class AddTests(TempCase):
         return self.service.import_category_mod_file("maps", make_archive(self.root / f"{name}.fantome", VOICEOVER))
 
     def test_what_dalia_needs_and_the_date_are_written_as_the_mod_is_added(self):
-        """A category's mod its date; a custom skin its targets, the hash of the
-        file picked (party mode) and its archive's index (a renamed skin)"""
         source = make_archive(self.root / "VO Korean.fantome", VOICEOVER)
 
         stored, name, _ = self.service.import_category_mod_file("voiceover", source)
@@ -251,7 +236,6 @@ class AddTests(TempCase):
         })
 
     def test_a_name_only_ltk_manager_held_is_taken_again(self):
-        """version 1.5.10 and older kept no file of it: the user adds it again"""
         add_entries(self.maps_manifest, {"Rift": {"name": "Rift", "path": "Rift", "ltkId": MOVED_ID}})
 
         stored, name, _ = self.add_map()
@@ -269,7 +253,6 @@ class AddTests(TempCase):
         self.assertEqual((self.maps / "Rift.txt").read_text(encoding="utf-8"), "Somebody's description")
 
     def test_a_skin_is_added_without_hashing_its_content(self):
-        """The file picked is hashed once (party mode); a renamed skin is found by its archive's index"""
         source = make_archive(self.root / "Ezreal.fantome", VOICEOVER)
 
         with patch("injection.mods.mod_facts._hash_stream", side_effect=AssertionError("content hashed")):
@@ -291,7 +274,6 @@ class AddTests(TempCase):
         self.assertEqual((listed.key, listed.target_skin_ids), ("old-key", (81020,)))
 
     def test_the_same_skin_added_again_is_another_skin(self):
-        """The user's problem: the saved one keeps its targets"""
         source = make_archive(self.root / "Ezreal.fantome", VOICEOVER)
         first, name, _ = self.service.import_mod_file(81, source, [81020])
 
@@ -303,7 +285,6 @@ class AddTests(TempCase):
                          {"Ezreal": [81020], "Ezreal (2)": [81021]})
 
     def test_a_category_mod_is_registered_without_hashing_its_content(self):
-        """Hashing a voiceover pack took seconds; only a custom skin's hashes are ever read"""
         with patch("injection.mods.mod_facts._hash_stream", side_effect=AssertionError("hashed")), \
                 patch("injection.mods.storage.hashlib.file_digest", side_effect=AssertionError("hashed")):
             stored, name, _ = self.add_map()
@@ -313,7 +294,6 @@ class AddTests(TempCase):
             self.assertNotIn(key, entry)
 
     def test_the_same_category_mod_added_again_is_another_mod(self):
-        """The one saved already is left as it is"""
         first, name, _ = self.add_map()
 
         again = self.add_map("Rift")
@@ -328,9 +308,6 @@ class AddTests(TempCase):
 
 
 class ManifestListingTests(TempCase):
-    """Mods are listed from their manifests, each with its file in Dalia; an
-    archive's image and description sit beside the manifest"""
-
     def setUp(self):
         super().setUp()
         self.service = ModStorageService(self.root / "mods")
@@ -482,8 +459,6 @@ class ManifestListingTests(TempCase):
 
 
 class ConversionTests(TempCase):
-    """Mods an earlier Dalia stored as folders become archives when Dalia starts"""
-
     def setUp(self):
         super().setUp()
         self.service = ModStorageService(self.root / "mods")
@@ -507,12 +482,11 @@ class ConversionTests(TempCase):
         archive = self.service.mods_root / "voiceover" / "VO Korean 16.22.0.fantome"
         self.assertFalse(folder.exists())
         with ModFiles(archive) as files:
-            # The folder's files and nothing else: a friend's copy hashes the same
             self.assertEqual(sorted(files.files_under()), sorted([*VOICEOVER, "description.txt"]))
             self.assertEqual(files.read("WAD/Ahri.ko_KR.wad.client"), b"voice" * 100)
         self.assertEqual(archive.with_suffix(".png").read_bytes(), PNG)
         self.assertEqual(archive.with_suffix(".txt").read_text(encoding="utf-8"), "Korean voices")
-        self.assertEqual(self.convert(), 0)  # once
+        self.assertEqual(self.convert(), 0)
 
     def test_a_folder_without_its_info_gets_the_metadata_an_injection_added(self):
         make_folder(self.service.mods_root / "maps" / "Rift", {"WAD/Map11.wad.client": b"map"})
@@ -562,7 +536,6 @@ class ConversionTests(TempCase):
         self.assertEqual(sorted(p.name for p in folder.parent.iterdir()), ["Rift"])
 
     def test_a_folder_dalia_cannot_read_is_never_taken_for_an_empty_one(self):
-        # A folder an earlier Dalia made with tempfile.mkdtemp is readable by its own account only
         folder = make_folder(self.service.mods_root / "maps" / "Rift", VOICEOVER)
 
         def walk(top, onerror=None):
@@ -619,7 +592,7 @@ class ConversionTests(TempCase):
         self.convert()
         self.assertEqual([p.name for p in cache.iterdir()], [conversion.EXTRACT_CACHE_CLEARED])
 
-        make_folder(cache / "pack", {"META/info.json": "{}"})  # a .modpkg's, which is still extracted
+        make_folder(cache / "pack", {"META/info.json": "{}"})
         self.convert()
         self.assertTrue((cache / "pack").is_dir())
 

@@ -1,5 +1,3 @@
-"""Run the bundled, read-only Windows collector without blocking Dalia's tray."""
-
 import json
 import os
 import subprocess
@@ -30,7 +28,6 @@ def get_diagnostics_dir() -> Path:
 
 
 def _powershell_path() -> Path:
-    # Avoid PATH lookup: broken PATHs are one reason to run this collector.
     windows = Path(os.environ.get("SystemRoot", r"C:\Windows"))
     system = windows / "System32"
     if os.environ.get("PROCESSOR_ARCHITEW6432"):
@@ -39,12 +36,6 @@ def _powershell_path() -> Path:
 
 
 def run_startup_diagnostics(stop_event: threading.Event) -> DiagnosticsResult:
-    """Collect into a unique folder; keep a useful failure note if Windows blocks it.
-
-    PowerShell inherits Dalia's account. The explicit data path still points at
-    Dalia's desktop-user data, including when Dalia is elevated as another account.
-    Raw PowerShell output is deliberately not copied into shareable logs.
-    """
     directory = get_diagnostics_dir() / (
         f"Dalia-Diagnostics-{datetime.now():%Y%m%d-%H%M%S}-{uuid4().hex[:8]}"
     )
@@ -77,9 +68,6 @@ def run_startup_diagnostics(stop_event: threading.Event) -> DiagnosticsResult:
         "-DaliaVersion", str(APP_VERSION),
     ]
     environment = os.environ.copy()
-    # A parent PowerShell 7 session can export incompatible versions of built-in
-    # modules. These checks need only the modules shipped with Windows PS 5.1.
-    # Preserve PATH and the rest of Dalia's environment for the actual diagnostics.
     environment["PSModulePath"] = str(powershell.parent / "Modules")
     try:
         with subprocess.Popen(
@@ -99,7 +87,7 @@ def run_startup_diagnostics(stop_event: threading.Event) -> DiagnosticsResult:
                         )
             finally:
                 if process.poll() is None:
-                    process.kill()  # Only our collector, never Dalia, League or a security product.
+                    process.kill()
                 process.wait()
             if process.returncode != 0:
                 return finish(
@@ -109,7 +97,6 @@ def run_startup_diagnostics(stop_event: threading.Event) -> DiagnosticsResult:
                     "establish why Dalia failed to start."
                 )
     except OSError as error:
-        # Don't persist exception text: it can contain unredacted profile paths.
         return finish(
             f"Windows could not run the diagnostic collector (error {getattr(error, 'winerror', None) or error.errno}). "
             "Check Windows PowerShell and application-control history with support."

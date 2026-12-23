@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Skin Processor
-Handles processing skin names and mapping to IDs
-"""
-
 import logging
 import time
 import unicodedata
@@ -20,28 +13,13 @@ log = logging.getLogger(__name__)
 
 
 class SkinProcessor:
-    """Processes skin names and updates shared state"""
-    
     def __init__(self, shared_state, skin_scraper=None, skin_mapping=None):
-        """Initialize skin processor
-        
-        Args:
-            shared_state: Shared application state
-            skin_scraper: LCU skin scraper instance
-            skin_mapping: Skin mapping instance
-        """
         self.shared_state = shared_state
         self.skin_scraper = skin_scraper
         self.skin_mapping = skin_mapping
         self.last_skin_name: Optional[str] = None
     
     def process_skin_name(self, skin_name: str, broadcaster=None) -> None:
-        """Process a skin name and update shared state
-        
-        Args:
-            skin_name: Skin name to process
-            broadcaster: Optional broadcaster for sending updates
-        """
         try:
             log.info("[SkinMonitor] Skin detected: '%s'", skin_name)
             self.shared_state.ui_last_text = skin_name
@@ -58,7 +36,7 @@ class SkinProcessor:
                 self._process_swiftplay_skin_name(skin_name, broadcaster)
             else:
                 self._process_regular_skin_name(skin_name, broadcaster)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.error(
                 "[SkinMonitor] Error processing skin '%s': %s",
                 skin_name,
@@ -66,7 +44,6 @@ class SkinProcessor:
             )
     
     def _process_swiftplay_skin_name(self, skin_name: str, broadcaster=None) -> None:
-        """Process skin name for Swiftplay mode"""
         if not self.skin_mapping:
             log.warning("[SkinMonitor] No skin mapping available for Swiftplay")
             return
@@ -93,8 +70,6 @@ class SkinProcessor:
         self.shared_state.ui_skin_id = skin_id
         self.shared_state.last_hovered_skin_id = skin_id
 
-        # Mark this champion as explicitly changed so the restore logic
-        # won't override the user's choice on re-queue
         swiftplay_handler = getattr(self.shared_state, "swiftplay_handler", None)
         if swiftplay_handler is not None:
             swiftplay_handler.mark_champion_changed(champion_id, skin_id)
@@ -111,7 +86,6 @@ class SkinProcessor:
             broadcaster.broadcast_skin_state(skin_name, skin_id)
     
     def _process_regular_skin_name(self, skin_name: str, broadcaster=None) -> None:
-        """Process skin name for regular champion select"""
         if not self.skin_scraper:
             log.warning("[SkinMonitor] No skin scraper available")
             return
@@ -126,10 +100,6 @@ class SkinProcessor:
         
         skin_id, matched_name = result
 
-        # The normal matcher maps localized chroma labels to their base skin.
-        # Keep the explicitly selected chroma ID when the reported label is
-        # that same chroma, otherwise the UI immediately falls back to the
-        # base skin and the custom-mod wheel refreshes for the wrong target.
         selected_chroma_id = self._match_selected_chroma_id(skin_name)
         if selected_chroma_id is not None:
             chroma_data = self.skin_scraper.cache.chroma_id_map.get(selected_chroma_id, {})
@@ -142,9 +112,6 @@ class SkinProcessor:
             )
 
 
-        # Reset chroma selection when switching to a different BASE skin.
-        # Skin IDs are not numerically contiguous: 161002 and 161004 are
-        # separate Vel'Koz skins, not chromas of one another.
         old_skin_id = self.shared_state.last_hovered_skin_id
         if old_skin_id is not None and old_skin_id != skin_id:
             chroma_id_map = None
@@ -175,9 +142,6 @@ class SkinProcessor:
                 )
                 and not selected_chroma_is_current_skin
             ):
-                # Different base skin - reset chroma selection. A chroma
-                # selected through the Dalia wheel is also reported as a skin
-                # change, so preserve it when it is the newly detected skin.
                 if self.shared_state.selected_chroma_id is not None:
                     log.debug(f"[CHROMA] Resetting selected_chroma_id on skin change ({old_skin_id} -> {skin_id})")
                     self.shared_state.selected_chroma_id = None
@@ -185,7 +149,6 @@ class SkinProcessor:
         self.shared_state.ui_skin_id = skin_id
         self.shared_state.last_hovered_skin_id = skin_id
 
-        # Use the matched name from the matcher instead of the input
         self.shared_state.last_hovered_skin_key = matched_name
         log.info(
             "[SkinMonitor] Skin '%s' mapped to ID %s (key=%s)",
@@ -195,23 +158,15 @@ class SkinProcessor:
         )
         
         if broadcaster:
-            # Broadcast the matched name, not the input name
             broadcaster.broadcast_skin_state(matched_name, skin_id)
     
     @staticmethod
     def _normalize_skin_label(value: object) -> str:
-        """Normalize labels before comparing a selected chroma with UI text."""
         return " ".join(
             unicodedata.normalize("NFKC", str(value or "")).casefold().split()
         )
 
     def _match_selected_chroma_id(self, skin_name: str) -> Optional[int]:
-        """Return the selected chroma when the UI reports that chroma label.
-
-        The LCU skin matcher intentionally resolves chroma labels to their base
-        skin. That is useful for normal skin tracking, but it must not erase an
-        explicit chroma selection immediately after the chroma wheel reports it.
-        """
         try:
             selected_chroma_id = int(self.shared_state.selected_chroma_id)
         except (TypeError, ValueError):
@@ -234,11 +189,6 @@ class SkinProcessor:
         return None
 
     def _find_skin_id(self, skin_name: str) -> Optional[tuple[int, str]]:
-        """Find skin ID and matched name using skin scraper
-        
-        Returns:
-            Tuple of (skin_id, matched_name) if found, None otherwise
-        """
         champ_id = getattr(self.shared_state, "locked_champ_id", None)
         if not champ_id:
             return None
@@ -250,7 +200,6 @@ class SkinProcessor:
             if not self.skin_scraper.scrape_champion_skins(champ_id):
                 return None
         except Exception:
-            # The hovered skin cannot be recognised, so nothing would be injected
             log.exception(f"[SkinMonitor] Skin {skin_name!r} ignored: could not load the skins of champion {champ_id}")
             return None
         
@@ -290,11 +239,9 @@ class SkinProcessor:
         return None
     
     def clear_cache(self) -> None:
-        """Clear cached state"""
         self.last_skin_name = None
         self.shared_state.ui_skin_id = None
         self.shared_state.ui_last_text = None
         self.shared_state.ui_last_text_champion_id = None
         self.shared_state.ui_last_text_generation = -1
         self.shared_state.ui_last_text_timestamp = 0.0
-

@@ -17,14 +17,11 @@ class ChampionModImageTests(unittest.TestCase):
         self.relative_path = self.mod_folder.relative_to(self.service.mods_root).as_posix()
 
     def resolved_temp_dir(self) -> Path:
-        """A temporary folder, resolved as storage resolves its paths: the
-        paths the test compares are then written the same way."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         return Path(temporary.name).resolve()
 
     def add_folder_mod(self, champion_id, name):
-        """A mod an older Dalia stored as a folder, registered in its champion's manifest"""
         folder = self.service.get_champion_dir(champion_id) / name
         folder.mkdir(parents=True)
         self.service.set_champion_target_ids(champion_id, [champion_id * 1000 + 1], mod_name=name)

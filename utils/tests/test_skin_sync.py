@@ -49,14 +49,12 @@ class FakeResponse:
 
 
 class FakeGitHub:
-    """raw.githubusercontent.com for LeagueSkins: the manifest branch and the files by commit or main"""
-
     def __init__(self, files):
-        self.files = dict(files)  # repo path -> content
+        self.files = dict(files)
         self.etag = '"manifest-1"'
         self.calls = []
         self.manifest_status = 200
-        self.throttle_after = None  # answer 429 after this many file downloads
+        self.throttle_after = None
         self.served = 0
         self.wrong_content = set()
         self.commit_gone = False
@@ -82,7 +80,7 @@ class FakeGitHub:
             if url.startswith(prefix):
                 from urllib.parse import unquote
                 path = unquote(url[len(prefix):])
-                with self.lock:  # the sync downloads from several threads
+                with self.lock:
                     if self.throttle_after is not None and self.served >= self.throttle_after:
                         return FakeResponse(429)
                     if path not in self.files:
@@ -233,7 +231,7 @@ class SkinSyncTests(unittest.TestCase):
         self.assertEqual(result.downloaded, 5)
         for path, data in self.github.files.items():
             self.assertEqual(self.local(path).read_bytes(), data, path)
-        self.assertTrue(all(f"/{COMMIT}/" in url for url in self.github.downloads()))  # pinned to the commit
+        self.assertTrue(all(f"/{COMMIT}/" in url for url in self.github.downloads()))
         self.assertEqual(self.local("classic/1/1001/1001.fantome").parent.parent.parent, self.root / "classic")
 
     def test_an_unchanged_library_downloads_nothing(self):
@@ -244,7 +242,7 @@ class SkinSyncTests(unittest.TestCase):
 
         self.assertTrue(result.complete)
         self.assertEqual(self.github.downloads(), [])
-        self.assertEqual(self.github.calls, [MANIFEST_URL])  # one request, answered 304
+        self.assertEqual(self.github.calls, [MANIFEST_URL])
 
     def test_only_the_files_that_changed_are_downloaded(self):
         self.sync()
@@ -293,7 +291,7 @@ class SkinSyncTests(unittest.TestCase):
         second = self.sync()
 
         self.assertTrue(second.complete)
-        self.assertEqual(second.downloaded, 3)  # the two that landed are not fetched again
+        self.assertEqual(second.downloaded, 3)
         self.assertEqual(len(self.github.downloads()), 3)
 
     def test_only_unmodified_files_owned_by_the_library_are_removed(self):
@@ -316,7 +314,7 @@ class SkinSyncTests(unittest.TestCase):
         self.assertEqual(self.local(modified).read_bytes(), b"local preview")
         self.assertFalse(self.local(retired).exists())
         self.assertFalse(self.local(retired).parent.exists())
-        self.assertTrue((self.skins / skin_sync.STATE_FILE).exists())  # Dalia's own files stay
+        self.assertTrue((self.skins / skin_sync.STATE_FILE).exists())
 
     def test_an_incomplete_sync_preserves_files_until_a_complete_retry(self):
         self.sync()
@@ -377,7 +375,6 @@ class SkinSyncTests(unittest.TestCase):
         retired = "skins/1/1001/1002/1002.fantome"
         del self.github.files[retired]
         self.github.etag = '"manifest-2"'
-        # The process can exit after writing the manifest but before saving state.
         synchronizer.fetch_manifest(synchronizer._load_state())
         self.github.files = original
         self.github.etag = '"manifest-1"'
@@ -416,7 +413,7 @@ class SkinSyncTests(unittest.TestCase):
         self.sync()
 
         self.assertFalse((self.skins / "8").exists())
-        self.assertEqual(list(self.downloader.classic_dir.iterdir()), [])  # the library's own folder stays
+        self.assertEqual(list(self.downloader.classic_dir.iterdir()), [])
         self.assertTrue(self.local("skins/1/1001/1002/1002.fantome").exists())
 
     def test_a_path_leaving_the_library_is_not_placed(self):
@@ -486,7 +483,7 @@ class SkinSyncTests(unittest.TestCase):
     def test_blob_sha_is_gits(self):
         path = self.root / "file"
         path.write_bytes(b"hello\n")
-        self.assertEqual(blob_sha(path), "ce013625030ba8dba906f756967f9e9ca394464a")  # git hash-object
+        self.assertEqual(blob_sha(path), "ce013625030ba8dba906f756967f9e9ca394464a")
 
 
 class RateLimitTests(unittest.TestCase):

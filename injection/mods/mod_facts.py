@@ -1,15 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-
-"""Hashes of a mod's content: the index of a stored archive (what a renamed
-custom skin is found by), and the content hashes party mode shares and older
-manifests kept (folderHash, wadHashes).
-
-Manifests written by version 1.5.10 and older also hold a category mod's
-"shipsLanguageTable" fact, which only the loading screen name read: it is
-left in the entry, unread.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -30,10 +18,7 @@ _FACTS_SCRATCH = "mod_facts"
 _UNPACKED_PREFIX = "facts-"
 
 
-
 def _full_content_digest(entries) -> str:
-    """Hash (relative path, file digest) pairs the same way for folders and
-    archives: the whole hex digest is the manifest's folderHash."""
     digest = hashlib.sha256()
     for relative_path, file_digest in sorted(entries, key=lambda e: e[0].casefold()):
         digest.update(relative_path.encode("utf-8"))
@@ -44,7 +29,6 @@ def _full_content_digest(entries) -> str:
 
 
 def _content_digest(entries) -> str:
-    """Hash (relative path, file digest) pairs the same way for folders and archives."""
     return _full_content_digest(entries)[:PARTY_HASH_LENGTH]
 
 
@@ -73,8 +57,6 @@ def _folder_content_hash(folder: Path) -> Optional[str]:
 
 
 def _modpkg_unpacked_entries(package_path: Path) -> list:
-    """(relative path, file digest) of the files a .modpkg unpacks to, as the
-    folder it is imported as holds them."""
     entries = []
     with ModPackage.open(package_path) as package:
         for relative_path, content in package.iter_files():
@@ -101,15 +83,7 @@ def _archive_content_hash(archive_path: Path) -> Optional[str]:
     return _content_digest(entries) if entries else None
 
 
-
 def archive_index_hash(mod: Path) -> Optional[str]:
-    """A digest of a mod archive's index: each file's name, size and CRC32
-    as the ZIP's central directory lists them, read in a moment where
-    hashing the content reads every byte. The same whatever the archive is
-    named, and however its files are compressed: a renamed custom skin is
-    found by it (manifest._content_match). The preview image is left out, as
-    the content hash leaves it out. None for a folder or a .modpkg, which
-    have no such index. Raises OSError, zipfile.BadZipFile."""
     mod = Path(mod)
     if not mod.is_file() or not is_mod_archive(mod):
         return None
@@ -126,13 +100,6 @@ def archive_index_hash(mod: Path) -> Optional[str]:
 
 
 def compute_mod_hashes(mod: Path) -> tuple[str, dict[str, str]]:
-    """The full content hash of the mod at *mod* (a folder, a ZIP archive
-    whatever its name, or a .modpkg; the manifest's folderHash) and its WADs'
-    hashes, in one pass over its files: a voiceover pack is gigabytes.
-
-    Raises OSError, zipfile.BadZipFile or ValueError (a .modpkg it cannot
-    unpack).
-    """
     mod = Path(mod)
     if not mod.exists():
         raise FileNotFoundError(f"Mod not found: {mod}")
@@ -142,7 +109,6 @@ def compute_mod_hashes(mod: Path) -> tuple[str, dict[str, str]]:
 
 @contextmanager
 def _readable(mod: Path) -> Iterator[Path]:
-    """*mod* as ModFiles reads it, a folder or a ZIP archive: a .modpkg unpacked."""
     if mod.is_file() and mod.suffix.lower() == MODPKG_SUFFIX:
         with _unpacked_modpkg(mod) as folder:
             yield folder
@@ -151,8 +117,6 @@ def _readable(mod: Path) -> Iterator[Path]:
 
 
 def _facts_scratch_dir() -> Path:
-    """Where a .modpkg is unpacked to be read, one folder per read: in Dalia's
-    injection folder (the desktop user's, on the drive of Dalia's data)."""
     return get_injection_dir() / _FACTS_SCRATCH
 
 
@@ -168,9 +132,6 @@ def _unpacked_modpkg(package: Path) -> Iterator[Path]:
 
 
 def remove_unpacked_leftovers() -> None:
-    """Remove the .modpkg copies reads left unpacked: Dalia closed while it
-    read one leaves the whole mod there, gigabytes for a voiceover pack. Only
-    for Dalia's start, before anything reads a mod: no other Dalia runs then."""
     try:
         leftovers = [entry for entry in _facts_scratch_dir().iterdir()
                      if entry.name.startswith(_UNPACKED_PREFIX)]

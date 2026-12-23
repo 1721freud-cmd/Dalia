@@ -1,36 +1,28 @@
-/**
- * @name Dalia-SkinMonitor
- * @description Skin monitor for Pengu Loader
- */
-
 console.log("[SkinMonitor] Plugin loaded");
 
 const LOG_PREFIX = "[SkinMonitor]";
 let skinSyncErrorLogged = false;
 const STATE_EVENT = "lu-skin-monitor-state";
 const SKIN_SELECTORS = [
-  ".skin-name-text", // Classic Champ Select
-  ".skins-pane__skin-title", // Rift Classic (JADE) Champ Select
-  ".skin-name", // Swiftplay lobby
+  ".skin-name-text",
+  ".skins-pane__skin-title",
+  ".skin-name",
 ];
 const POLL_INTERVAL_MS = 250;
 const RETRY_BASE_MS = 1000;
 const RETRY_MAX_MS = 30000;
-let BRIDGE_PORT = 50000; // Default, will be updated from /bridge-port endpoint
+let BRIDGE_PORT = 50000;
 let BRIDGE_URL = `ws://127.0.0.1:${BRIDGE_PORT}`;
 const BRIDGE_PORT_STORAGE_KEY = "dalia_bridge_port";
-// Every port Dalia's bridge can take (BRIDGE_FIRST_PORT, BRIDGE_PORT_COUNT in pengu/core/skin_monitor.py)
 const DISCOVERY_START_PORT = 50000;
 const DISCOVERY_END_PORT = 50099;
 
 async function loadBridgePort({ legacy = true } = {}) {
   try {
-    // First, check localStorage for cached port
     const cachedPort = localStorage.getItem(BRIDGE_PORT_STORAGE_KEY);
     if (cachedPort) {
       const port = parseInt(cachedPort, 10);
       if (!isNaN(port) && port > 0) {
-        // Verify cached port is still valid with shorter timeout
         try {
           const response = await fetch(`http://127.0.0.1:${port}/bridge-port`, {
             signal: AbortSignal.timeout(50)
@@ -46,13 +38,10 @@ async function loadBridgePort({ legacy = true } = {}) {
             }
           }
         } catch (e) {
-          // Not answering (Dalia may not be running yet): keep the cached port,
-          // discovery below overwrites it if Dalia is found on another one
         }
       }
     }
 
-    // OPTIMIZATION: Try default port 50000 FIRST before scanning all ports
     try {
       const response = await fetch(`http://127.0.0.1:50000/bridge-port`, {
         signal: AbortSignal.timeout(50)
@@ -69,10 +58,8 @@ async function loadBridgePort({ legacy = true } = {}) {
         }
       }
     } catch (e) {
-      // Port 50000 not ready, continue to discovery
     }
 
-    // OPTIMIZATION: Try fallback port 50001 SECOND
     try {
       const response = await fetch(`http://127.0.0.1:50001/bridge-port`, {
         signal: AbortSignal.timeout(50)
@@ -89,11 +76,8 @@ async function loadBridgePort({ legacy = true } = {}) {
         }
       }
     } catch (e) {
-      // Port 50001 not ready, continue to discovery
     }
 
-    // OPTIMIZATION: Parallel port discovery instead of sequential
-    // Try all ports at once, return as soon as one succeeds
     const portPromises = [];
     for (let port = DISCOVERY_START_PORT; port <= DISCOVERY_END_PORT; port++) {
       portPromises.push(
@@ -116,7 +100,6 @@ async function loadBridgePort({ legacy = true } = {}) {
       );
     }
 
-    // Wait for first successful response
     const results = await Promise.allSettled(portPromises);
     for (const result of results) {
       if (result.status === 'fulfilled' && result.value) {
@@ -128,11 +111,8 @@ async function loadBridgePort({ legacy = true } = {}) {
       }
     }
 
-    // A retry skips the legacy scan: the server that answers /port answers
-    // /bridge-port too, so it cannot find what the scan above did not
     if (!legacy) return false;
 
-    // Fallback: try old /port endpoint (parallel as well)
     const legacyPromises = [];
     for (let port = DISCOVERY_START_PORT; port <= DISCOVERY_END_PORT; port++) {
       legacyPromises.push(
@@ -186,8 +166,7 @@ let retryTimer = null;
 let stopped = false;
 let retryDelay = RETRY_BASE_MS;
 
-// --- Bridge subscription infrastructure ---
-const _subscribers = new Map(); // type -> Set<callback>
+const _subscribers = new Map();
 const _readyCallbacks = new Set();
 const _disconnectCallbacks = new Set();
 
@@ -206,7 +185,6 @@ function onReady(cb) {
   if (bridgeReady) cb();
 }
 
-// Called when an open connection to Dalia closes (not on failed reconnect attempts)
 function onDisconnect(cb) {
   _disconnectCallbacks.add(cb);
 }
@@ -239,20 +217,15 @@ function _notifyDisconnect() {
 }
 
 function sanitizeSkinName(name) {
-  // Keep the raw UI name intact.
-  // Any matching/normalization (including chroma suffix handling) should happen server-side.
   return String(name || "").trim();
 }
 
 function resyncSkinAfterConnect() {
   try {
-    // On reconnect, backend may have missed the last hover (or hover happened before lock).
-    // Send a best-effort snapshot immediately so injection doesn't depend on a new hover.
     const current = readCurrentSkin();
     const name = current || lastLoggedSkin || null;
     if (!name) return;
 
-    // Match logHover() sanitization
     const cleanName = sanitizeSkinName(name);
     if (!cleanName) return;
 
@@ -263,7 +236,6 @@ function resyncSkinAfterConnect() {
       timestamp: Date.now(),
     });
   } catch (e) {
-    // Dalia would inject without knowing the hovered skin: say why, once
     if (!skinSyncErrorLogged) {
       skinSyncErrorLogged = true;
       console.warn(`${LOG_PREFIX} Could not send the hovered skin to Dalia:`, e);
@@ -272,7 +244,6 @@ function resyncSkinAfterConnect() {
 }
 
 function publishSkinState(payload) {
-  // Use payload name, fallback to lastLoggedSkin if available (improves reliability if backend doesn't echo name)
   const name = payload?.skinName || lastLoggedSkin || null;
 
   const detail = {
@@ -287,16 +258,13 @@ function publishSkinState(payload) {
   window.__daliaSkinState = detail;
   try {
     window.__daliaCurrentSkin = detail.name;
-    // Update lastLoggedSkin to match ensuring consistency if payload brought a new name
     if (name) lastLoggedSkin = name;
   } catch {
-    // ignore
   }
   window.dispatchEvent(new CustomEvent(STATE_EVENT, { detail }));
 }
 
 function logHover(skinName) {
-  // Sanitize skin name (currently: keep raw text, only trim).
   const cleanName = sanitizeSkinName(skinName);
 
   if (cleanName !== skinName) {
@@ -316,10 +284,8 @@ function sendBridgePayload(obj) {
   }
 }
 
-// window.__daliaBridge is exposed in start() after port discovery completes,
-// so that consumer plugins' waitForBridge() won't resolve until the port is known.
 if (typeof window !== "undefined") {
-  window.__daliaBridgeEmit = sendBridgePayload; // backward compat (available early)
+  window.__daliaBridgeEmit = sendBridgePayload;
 }
 
 function sendToBridge(payload) {
@@ -400,7 +366,6 @@ function setupBridgeSocket() {
       return;
     }
 
-    // Notify all bridge subscribers
     _notifySubscribers(data);
 
     if (data && data.type === "skin-state") {
@@ -408,7 +373,6 @@ function setupBridgeSocket() {
       return;
     }
 
-    // Reset skin state when entering Lobby phase (so same skin in next game triggers detection)
     if (data && data.type === "phase-change" && data.phase === "Lobby") {
       lastLoggedSkin = null;
       console.log(`${LOG_PREFIX} Reset skin state for new game (Lobby phase)`);
@@ -462,8 +426,6 @@ function scheduleBridgeRetry(rediscoverPort = false) {
   }
 
   retryTimer = setTimeout(async () => {
-    // Dalia was not on this port: it may have started after the client, or
-    // restarted, on another one. Look again so this retry goes to the right one
     if (rediscoverPort) await loadBridgePort({ legacy: false });
     retryTimer = null;
     setupBridgeSocket();
@@ -531,8 +493,6 @@ function reportSkinIfChanged() {
   logHover(name);
 }
 
-// The client changes its page in bursts of hundreds of mutations: scan at the
-// first one, then once per SCAN_GAP_MS, instead of at each of them
 const SCAN_GAP_MS = 50;
 
 function spaced(scan) {
@@ -583,12 +543,6 @@ function attachObservers() {
   }
 }
 
-// Only phase where monitoring must stop.  During `InProgress` the League game
-// process is actively rendering and the LeagueClientUxRender process is
-// backgrounded — running the 250ms poll + MutationObserver there steals CPU
-// from the game.  In every other phase (Lobby/Matchmaking/ReadyCheck/
-// ChampSelect/FINALIZATION/EndOfGame/...) we keep monitoring so Swiftplay
-// skin selection in the Lobby phase still works.  See GitHub issue #22.
 let monitoring = false;
 
 function startMonitoring() {
@@ -652,11 +606,8 @@ async function start() {
   stopped = false;
   retryDelay = RETRY_BASE_MS;
 
-  // Load bridge port before initializing socket
   await loadBridgePort();
 
-  // Expose the shared bridge API now that the port is known.
-  // Consumer plugins poll for this object via waitForBridge().
   if (typeof window !== "undefined") {
     window.__daliaBridge = Object.freeze({
       send: sendBridgePayload,
@@ -672,8 +623,6 @@ async function start() {
   installFindMatchObserver();
   setupBridgeSocket();
   subscribe("phase-change", handlePhaseChange);
-  // Default-on: if the first phase broadcast says we're in-game, stopMonitoring()
-  // will fire immediately and shut the 250ms poll back off.
   startMonitoring();
 }
 
@@ -713,6 +662,4 @@ function whenReady(callback) {
 }
 
 whenReady(start);
-// pagehide, not beforeunload: the client fires beforeunload without leaving the
-// page, and stop() would end the bridge for every plugin until League restarts
 window.addEventListener("pagehide", stop);

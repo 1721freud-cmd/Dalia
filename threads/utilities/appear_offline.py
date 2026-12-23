@@ -1,13 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Appear offline: keeps the player's chat status at "offline" while it is on.
-
-The client sets the status again by itself (sign-in, queue, game), so what it
-sets is watched and put back. Chat and lobbies stay connected. The Riot
-Client shows the player to friends on its own: it is hidden along with League.
-"""
-
 import threading
 
 from config import get_config_option, set_config_option
@@ -18,14 +8,12 @@ log = get_logger()
 
 CHAT_ME = "/lol-chat/v1/me"
 OFFLINE = "offline"
-RECHECK_S = 10.0  # Should an event be missed
-RETRY_S = 1.0  # Never fights the client faster than this
+RECHECK_S = 10.0
+RETRY_S = 1.0
 IN_GAME_PHASES = ("GameStart", "InProgress", "Reconnect")
 
 
 class AppearOffline:
-    """One background thread makes every change, so they never cross"""
-
     def __init__(self, lcu, state):
         self.lcu = lcu
         self.state = state
@@ -48,19 +36,17 @@ class AppearOffline:
         self._wake.set()
 
     def on_status(self, me) -> None:
-        """The client published the player's chat status"""
         if self.enabled and isinstance(me, dict) and me.get("availability") not in (None, "", OFFLINE):
             self._wake.set()
 
     def check(self) -> None:
-        """Bring the client's status in line with the option"""
         if not self.lcu.ok:
             return
         if not self.enabled and not self._restore:
             return
         me = self.lcu.get(CHAT_ME, use_cache=False)
         if not isinstance(me, dict) or not me.get("availability"):
-            return  # not signed in yet
+            return
         if self.enabled:
             if me["availability"] != OFFLINE:
                 self._put(OFFLINE)
@@ -91,6 +77,6 @@ class AppearOffline:
             self._wake.clear()
             try:
                 self.check()
-            except Exception as e:  # noqa: BLE001 - the thread must outlive a client restart
+            except Exception as e:
                 log.warning(f"[CHAT] Could not update the status: {e}")
             threading.Event().wait(RETRY_S)

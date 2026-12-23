@@ -1,13 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Integration Utilities
-
-This subpackage contains UI and system integration utilities:
-- tray_manager: System tray manager
-- pengu_loader: Pengu Loader integration
-"""
-
 from utils.integration.tray_manager import TrayManager
 from utils.integration.pengu_loader import (
     PenguStatus,
@@ -37,4 +27,3 @@ __all__ = [
     'recover_stale_session',
     'restart_client',
 ]
-

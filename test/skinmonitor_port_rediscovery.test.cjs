@@ -1,8 +1,3 @@
-// DALIA-SkinMonitor when Dalia is not running yet as the client starts, then
-// takes a port other than 50000 (some of 50000-50099 can be reserved by Windows).
-// Runs the real plugin in a VM with fake fetch, WebSocket and timers:
-//   node --test test/skinmonitor_port_rediscovery.test.cjs
-// SKIN_MONITOR_PLUGIN=<path> runs it against another copy of the plugin.
 "use strict";
 
 const test = require("node:test");
@@ -13,8 +8,6 @@ const vm = require("node:vm");
 
 const PLUGIN = process.env.SKIN_MONITOR_PLUGIN ||
   path.join(__dirname, "..", "Pengu Loader", "plugins", "DALIA-SkinMonitor", "index.js");
-
-// ─── Fake WebSocket ──────────────────────────────────────────────────────
 
 class FakeWebSocket {
   constructor(url) {
@@ -32,7 +25,6 @@ class FakeWebSocket {
   }
   close() { this.readyState = FakeWebSocket.CLOSED; }
 
-  // Test controls
   open() {
     this.readyState = FakeWebSocket.OPEN;
     this.emit("open", {});
@@ -49,11 +41,9 @@ async function settle() {
   for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
-// ─── Plugin under test ───────────────────────────────────────────────────
-
 async function loadPlugin({ cachedPort = null } = {}) {
   FakeWebSocket.instances = [];
-  const dalia = { port: null }; // null: Dalia is not running
+  const dalia = { port: null };
   const storage = new Map();
   if (cachedPort) storage.set("dalia_bridge_port", String(cachedPort));
   const timeouts = new Map();
@@ -64,7 +54,6 @@ async function loadPlugin({ cachedPort = null } = {}) {
     console: { log() {}, warn() {}, error() {} },
     WebSocket: FakeWebSocket,
     AbortSignal: { timeout: () => undefined },
-    // Dalia answers its discovery endpoints with its port, on that port only
     fetch(url) {
       fetches.push(url);
       const { port, pathname } = new URL(url);
@@ -110,7 +99,6 @@ async function loadPlugin({ cachedPort = null } = {}) {
     fetches,
     bridge: () => context.__daliaBridge,
     get socket() { return FakeWebSocket.instances[FakeWebSocket.instances.length - 1]; },
-    // Run the reconnect timer the plugin set when its connection failed
     async retry() {
       assert.equal(timeouts.size, 1, "one reconnect is scheduled");
       const [[id, { fn }]] = timeouts;
@@ -134,7 +122,7 @@ test("Dalia started after the client on another port is found on reconnect", asy
   assert.equal(plugin.socket.url, "ws://127.0.0.1:50000", "nothing found yet: the default port");
   plugin.socket.fail();
 
-  await plugin.retry(); // still not running
+  await plugin.retry();
   assert.equal(plugin.socket.url, "ws://127.0.0.1:50000");
   plugin.socket.fail();
 
@@ -172,11 +160,10 @@ test("after Dalia restarts on another port, the plugin follows it", async () => 
   await plugin.retry();
   assertConnected(plugin, 50060);
 
-  // Dalia restarts and takes another port
   plugin.dalia.port = null;
   plugin.socket.fail();
   const fetchesBefore = plugin.fetches.length;
-  await plugin.retry(); // the port that just worked is tried first, without scanning
+  await plugin.retry();
   assert.equal(plugin.fetches.length, fetchesBefore);
   assert.equal(plugin.socket.url, "ws://127.0.0.1:50060");
   plugin.dalia.port = 50061;

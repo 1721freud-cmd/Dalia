@@ -1,7 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Single source of truth for the per-game ChampSelect reset."""
-
 import logging
 
 log = logging.getLogger(__name__)
@@ -10,13 +6,11 @@ _CHAMP_SELECT_PHASES = {"ChampSelect", "FINALIZATION"}
 
 
 def note_phase_for_reset(state, phase) -> None:
-    """Re-arm the reset guard after leaving ChampSelect/FINALIZATION."""
     if phase not in _CHAMP_SELECT_PHASES:
         state.champ_select_reset_done = False
 
 
 def perform_champ_select_reset(state, lcu) -> bool:
-    """Reset per-game state once for the current ChampSelect phase."""
     if getattr(state, "champ_select_reset_done", False):
         return False
     state.champ_select_reset_done = True

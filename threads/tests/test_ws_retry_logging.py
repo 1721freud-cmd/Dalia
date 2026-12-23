@@ -13,8 +13,6 @@ from utils.system import folder_watch
 
 
 class ConnectionCase(unittest.TestCase):
-    """A connection whose waits return at once and whose log is watched"""
-
     def setUp(self):
         self.connection = WebSocketConnection.__new__(WebSocketConnection)
         self.connection.state = SimpleNamespace(stop=False)
@@ -35,9 +33,6 @@ class ConnectionCase(unittest.TestCase):
 
 
 class RetryLoggingTests(ConnectionCase):
-    """With the client closed Dalia retried every 15s and logged a WARNING each
-    time, thousands per day (#261)"""
-
     def test_a_repeated_reason_is_warned_once(self):
         for _ in range(5):
             self.connection._wait_before_retry('LCU WebSocket unavailable on port 5000')
@@ -53,10 +48,6 @@ class RetryLoggingTests(ConnectionCase):
 
 
 class ClientStartTests(ConnectionCase):
-    """A client started after Dalia was noticed up to 15s late, then its
-    WebSocket, not open yet, was retried 15s later again: Dalia connected 20s
-    after the client was up"""
-
     def waited(self):
         return [call.args[0] for call in self.wait.call_args_list]
 
@@ -125,11 +116,8 @@ class ClientStartTests(ConnectionCase):
         self.assertEqual(self.waited()[-1], websocket_connection.WS_RECONNECT_MAX_DELAY)
 
 
-
 @unittest.skipUnless(os.name == "nt", "Windows change notifications")
 class ClientFolderTests(unittest.TestCase):
-    """The lockfile a starting client writes ends the wait at once"""
-
     def test_a_lockfile_written_in_the_watched_folder_ends_the_wait(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

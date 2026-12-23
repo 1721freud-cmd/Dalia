@@ -8,9 +8,6 @@ from injection.core.manager import InjectionManager
 
 
 class InjectionTeardownTests(unittest.TestCase):
-    """The injection manager hands the teardown to the injector: the restore
-    after champion select runs on a thread of its own, once at a time"""
-
     def make_manager(self, initialized=True):
         manager = InjectionManager(shared_state=SimpleNamespace(ui_skin_thread=None))
         manager._initialized = initialized
@@ -28,7 +25,7 @@ class InjectionTeardownTests(unittest.TestCase):
         manager.injector.restore_game_files.side_effect = restore
         manager.restore_game_files()
         self.assertTrue(started.wait(5))
-        manager.restore_game_files()  # still restoring: skipped
+        manager.restore_game_files()
         release.set()
 
         for thread in threading.enumerate():
@@ -64,7 +61,7 @@ class InjectionTeardownTests(unittest.TestCase):
         injector.paused = True
 
         self.assertFalse(injector.inject_skin("skin_1001"))
-        self.assertEqual(injector._apply(["1001"]), 1)  # Swiftplay and custom mods
+        self.assertEqual(injector._apply(["1001"]), 1)
         injector.backend.apply_mods.assert_not_called()
 
         injector.paused = False

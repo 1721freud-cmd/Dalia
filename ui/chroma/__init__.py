@@ -1,15 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Chroma UI Components
-
-This subpackage contains all chroma-related functionality including:
-- Chroma selection and display
-- Chroma panel management
-- Special cases handling (Elementalist Lux, HOL chromas)
-- Preview image management
-"""
-
 from ui.chroma.selector import ChromaSelector, get_chroma_selector, init_chroma_selector
 from ui.chroma.ui import ChromaUI
 from ui.chroma.panel import ChromaPanelManager, get_chroma_panel, clear_global_panel_manager
@@ -30,4 +18,3 @@ __all__ = [
     'ChromaPreviewManager',
     'get_preview_manager',
 ]
-

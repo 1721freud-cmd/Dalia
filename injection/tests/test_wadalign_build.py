@@ -1,11 +1,3 @@
-"""Placing skin packages in game WADs (injection.wadalign.build), on stand-in WADs.
-
-The game's DATA/FINAL here is a temporary folder of small archives built by the
-tests (a Global.wad.client lending GLOBAL_BORROW_SLOTS, a champion's WAD), and
-the packages are small .fantome archives: nothing touches League. The port's
-bytes are checked against WadAlign's own tool separately (see the WadAlign
-integration notes); these tests cover what Dalia adds around it.
-"""
 import random
 import struct
 import tempfile
@@ -26,8 +18,6 @@ from injection.wadalign.xxh3_align import solve_xxh3_64_suffix
 
 
 def make_wad(path: Path, files):
-    """A WAD v3 archive at *path* holding *files* ({path hash: stored chunk});
-    a chunk given as ("raw", bytes) is stored uncompressed (type 0)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     head = bytearray(272)
     head[:4] = b"RW\x03\x04"
@@ -46,7 +36,6 @@ def make_wad(path: Path, files):
 
 
 def noise(n: int, seed: int) -> bytes:
-    """Bytes zstd cannot shrink: a slot about as big compressed as not."""
     return random.Random(seed).randbytes(n)
 
 
@@ -57,7 +46,6 @@ def skin_bin(size: int = 300) -> bytes:
 
 
 def package(path: Path, champion: str, files):
-    """A .fantome holding WAD/<champion>.wad.client with *files* ({game path: bytes})."""
     wad = path.with_suffix(".wad")
     make_wad(wad, {path_hash(p): make_frame(b, 3) for p, b in files.items()})
     with zipfile.ZipFile(path, "w") as z:
@@ -81,7 +69,7 @@ class BuildCase(unittest.TestCase):
                  {path_hash(p): make_frame(noise(8000, i), 3) for i, p in enumerate(GLOBAL_BORROW_SLOTS[:3])})
         make_wad(self.final / "Champions" / "Annie.wad.client", {
             path_hash(SKIN0): make_frame(noise(2000, 100), 3),
-            path_hash(TIBBERS): make_frame(noise(50, 101), 3),  # too small even for a link stub
+            path_hash(TIBBERS): make_frame(noise(50, 101), 3),
         })
         self.skin = package(self.root / "1001.fantome", "Annie", {SKIN0: skin_bin()})
 
@@ -122,7 +110,6 @@ class PlacementTests(BuildCase):
         pkg = package(self.root / "1003.fantome", "Annie", {SKIN0: skin_bin(), TIBBERS: skin_bin(500)})
         builder = PatchBuilder(self.final, 11)
         self.assertTrue(builder.add(pkg))
-        # Only skin0.bin took a Global slot: Tibbers' attempt was undone
         self.assertEqual(len(builder.used_pool), 1)
         slots = {s.off for w in builder.patch().wads for s in w.slots}
         tibbers_off = 272 + 32 * 2 + len(make_frame(noise(2000, 100), 3))
@@ -130,9 +117,6 @@ class PlacementTests(BuildCase):
 
 
 class MapTwinTests(BuildCase):
-    """A sub-character's BIN the game also ships in a map's WAD (Malzahar's
-    Voidling, Zyra's seeds in Map11) goes in the map's copy too."""
-
     def setUp(self):
         super().setUp()
         game_tibbers = make_frame(noise(1000, 101), 3)
@@ -145,12 +129,11 @@ class MapTwinTests(BuildCase):
                 path_hash(f"data/maps/shipping/map{n}/map{n}.bin"): make_frame(noise(500, 200 + n), 3),
                 path_hash(TIBBERS): game_tibbers,
             })
-        make_wad(self.final / "Maps" / "Shipping" / "Map30.wad.client", {  # no copy
+        make_wad(self.final / "Maps" / "Shipping" / "Map30.wad.client", {
             path_hash("data/maps/shipping/map30/map30.bin"): make_frame(noise(500, 230), 3),
         })
 
     def tibbers(self, p):
-        """{WAD name: what the patch writes at Tibbers' path in it}."""
         out = {}
         for w in p.wads:
             slot = wad_toc_file(w.game)[1].get(path_hash(TIBBERS))
@@ -179,7 +162,6 @@ class MapTwinTests(BuildCase):
         self.assertEqual(links[0], links[1])
         self.assertEqual(len(links[0]), 1)
         self.assertIn(links[0][0].decode(), GLOBAL_BORROW_SLOTS)
-        # One Global copy serves both: skin0.bin's part and Tibbers'
         self.assertEqual(len(builder.used_pool), 2)
 
     def test_an_unknown_map_writes_every_map_s_copy(self):
@@ -200,9 +182,6 @@ class MapTwinTests(BuildCase):
 
 
 class CustomSkinFilesTests(BuildCase):
-    """A custom skin with its own textures or effects goes to the general mod
-    rules: the skin rules placed skin0.bin and left every texture out."""
-
     def placement(self, files):
         pkg = package(self.root / "custom.fantome", "Annie", files)
         builder = PatchBuilder(self.final, 11)
@@ -218,7 +197,6 @@ class CustomSkinFilesTests(BuildCase):
         self.assertIn("1 of its files are not a skin's", logs)
 
     def test_dalia_s_skins_with_interface_bins_and_voice_packs_keep_the_skin_rules(self):
-        """Viego's, Jinx's, Mordekaiser's... (version 1.6.2 sent them to the mod rules)"""
         pkg = package(self.root / "234043.fantome", "Annie", {SKIN0: skin_bin()})
         with zipfile.ZipFile(pkg, "a") as z:
             for name, files in (("UI.wad.client", {"data/menu/skin_ui.bin": skin_bin(200)}),
@@ -236,16 +214,12 @@ class CustomSkinFilesTests(BuildCase):
         as_mod.assert_called_once()
 
     def test_an_editor_s_text_files_change_nothing(self):
-        """JSON and text BINs the game never reads: the skin rules still place it"""
         as_mod, _logs = self.placement({SKIN0: skin_bin(), "editor/design.json": b'{\n  "entries": []}',
                                         "editor/skin0.py": b"#PROP_text\ntype: string = \"PROP\""})
         as_mod.assert_not_called()
 
 
 class SkinRulesKeyTests(BuildCase):
-    """A change to the skin rules makes Dalia's skin packages' placements
-    again, and leaves the custom mods' (which a refresh would make again)."""
-
     def test_only_packages_named_by_a_skin_id_change_key(self):
         from injection.wadalign import plans
 
@@ -271,9 +245,6 @@ class SkinRulesKeyTests(BuildCase):
 
 
 class CarrierSkinTests(BuildCase):
-    """A custom skin put on a skin the player does not own: the custom skin
-    goes first, so the files both change are the custom skin's."""
-
     def test_the_custom_skin_s_own_skin0_is_the_one_written(self):
         custom_bin = skin_bin(420)
         custom = package(self.root / "custom.fantome", "Annie", {
@@ -281,7 +252,7 @@ class CarrierSkinTests(BuildCase):
         builder = PatchBuilder(self.final, 11)
         self.assertTrue(builder.add(custom))
         with self.assertLogs("tracer", level="INFO") as logs:
-            self.assertFalse(builder.add(self.skin))  # the carrier: nothing of it left to write
+            self.assertFalse(builder.add(self.skin))
         self.assertIn("the packages placed before it change all of its files", "\n".join(logs.output))
         self.assertEqual(builder.skins, ["custom.fantome"])
 
@@ -294,7 +265,6 @@ class CarrierSkinTests(BuildCase):
 class GameFilesTests(BuildCase):
     def test_game_files_that_still_hold_a_patch_are_refused(self):
         p = build_patch([self.skin], self.final, 11)
-        # A patch written, and its record lost: the slots hold the patch, with the game's checksums
         for w in p.wads:
             with open(w.game, "r+b") as f:
                 for s in w.slots:
@@ -309,15 +279,12 @@ class GameFilesTests(BuildCase):
 
 
 class FrameTests(unittest.TestCase):
-    """A patched chunk is told from the game's by its shape, read from the
-    frame's and its blocks' headers: nothing is decompressed."""
-
     SKIPPABLE = struct.pack("<II", 0x184D2A50, 4) + b"abcd" + bytes(32)
 
     def frames(self):
         text = (b"the quick brown fox jumps over the lazy dog " * 9000)[:300_000]
         yield "compressed", make_frame(text, 3)
-        yield "several blocks", make_frame(noise(300_000, 1), 3)  # stored as it is, 128 KiB a block
+        yield "several blocks", make_frame(noise(300_000, 1), 3)
         yield "a repeated byte", make_frame(bytes(400_000), 19)
         yield "small", make_frame(b"PROP", 3)
         yield "empty", make_frame(b"", 3)
@@ -339,9 +306,9 @@ class FrameTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(holds_patch(frame))
                 self.assertTrue(holds_patch(frame + self.SKIPPABLE))
-                self.assertFalse(holds_patch(frame + bytes(40)))  # not a skippable frame
-                self.assertFalse(holds_patch(frame + self.SKIPPABLE[:7]))  # too short to be one
-                self.assertFalse(holds_patch(frame + frame))  # a second frame
+                self.assertFalse(holds_patch(frame + bytes(40)))
+                self.assertFalse(holds_patch(frame + self.SKIPPABLE[:7]))
+                self.assertFalse(holds_patch(frame + frame))
 
     def test_a_frame_that_is_cut_short_or_is_not_one_has_no_end(self):
         for name, frame in self.frames():
@@ -350,7 +317,7 @@ class FrameTests(unittest.TestCase):
                     self.assertIsNone(zstd_frame_end(frame[:cut]))
                     self.assertFalse(holds_patch(frame[:cut]))
         self.assertIsNone(zstd_frame_end(b"RW\x03\x04" + bytes(64)))
-        self.assertIsNone(zstd_frame_end(self.SKIPPABLE))  # a skippable frame is not a zstd frame
+        self.assertIsNone(zstd_frame_end(self.SKIPPABLE))
         reserved = bytearray(make_frame(noise(500, 2), 3))
         reserved[4] |= 0x08
         self.assertIsNone(zstd_frame_end(bytes(reserved)))
@@ -358,8 +325,6 @@ class FrameTests(unittest.TestCase):
 
 class DigestTests(unittest.TestCase):
     def test_bytes_aligned_to_the_same_checksum_have_another_digest(self):
-        """A slot's own bytes and a patch's have the same XXH3_64: the record
-        tells them apart by content_digest."""
         own = noise(5000, 3)
         patched = solve_xxh3_64_suffix(noise(3000, 4), 5000, xx3(own), filler=bytes(2000))
         self.assertEqual(xx3(patched), xx3(own))
@@ -462,14 +427,11 @@ class SubchunkReaderTests(unittest.TestCase):
             2**59: {"idx": 0, "off": 555, "csz": 22, "usz": 400, "ck": 2**62, "type": 4, "dup": 2}})
 
 
-
 if __name__ == "__main__":
     unittest.main()
 
 
 class SkinGameDataTests(BuildCase):
-    """A skin package's GameData applies too: to its own files and to the game's BINs."""
-
     def test_a_skin_edits_its_own_bin_and_a_game_bin(self):
         import json
 
@@ -530,8 +492,6 @@ class SkinGameDataTests(BuildCase):
 
 
 class SmallAndMidSolverTests(unittest.TestCase):
-    """The closed-form solver for the 32-byte and 48..240-byte round groups."""
-
     SMALL = (32, 48, 64, 65, 96, 97, 128)
     MID = (129, 143, 144, 159, 160, 175, 200, 240)
 
@@ -604,9 +564,6 @@ class SmallAndMidSolverTests(unittest.TestCase):
 
 
 class ZeroFillerTests(unittest.TestCase):
-    """`zero_filler` writes the same bytes as an explicit all-zero filler, in
-    every construction and across the batched 1024-byte block walk."""
-
     CASES = (
         ("small", 96, None),
         ("mid", 200, None),
@@ -636,8 +593,6 @@ class ZeroFillerTests(unittest.TestCase):
 
 
 class TinySlotAlignmentTests(unittest.TestCase):
-    """A tiny payload still gets a small (<= 240 B) zstd slot's exact bytes."""
-
     def test_a_tiny_payload_fits_a_small_zstd_slot(self):
         maker = build_module.ChunkMaker()
         payload = b"a tiny payload"

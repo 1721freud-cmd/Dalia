@@ -1,5 +1,3 @@
-"""Conservative, read-only verification of Pengu loading into the client."""
-
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -14,8 +12,6 @@ from utils.core.logging import get_logger
 from utils.integration import pengu_loader
 
 log = get_logger()
-# How long the client gets, once the LCU is up, to load Dalia's plugin: it
-# reaches the bridge within seconds of the client's UI
 CLIENT_GRACE_SECONDS = 60.0
 SAFE_PHASES = {"None", "Lobby", "EndOfGame"}
 
@@ -29,7 +25,6 @@ def _session_id(pid):
 
 
 def _module_paths(pid):
-    """Return a complete Windows module snapshot or raise; never return partial data."""
     class ModuleEntry(ctypes.Structure):
         _fields_ = [
             ("dwSize", wintypes.DWORD), ("th32ModuleID", wintypes.DWORD),
@@ -62,7 +57,7 @@ def _module_paths(pid):
                 raise OSError("Module path unavailable or truncated")
             paths.append(Path(entry.szExePath))
             if not kernel.Module32NextW(handle, ctypes.byref(entry)):
-                if ctypes.get_last_error() != 18:  # ERROR_NO_MORE_FILES
+                if ctypes.get_last_error() != 18:
                     raise ctypes.WinError(ctypes.get_last_error())
                 return paths
     finally:
@@ -76,11 +71,6 @@ class ClientSample:
 
 
 def client_matches_lcu(identity, lcu):
-    """Require the LCU listener to belong to this UX process or its League parent.
-
-    This is only needed at the final failure check. Ambiguous ownership or an
-    inaccessible connection table suppresses the popup instead of guessing.
-    """
     try:
         port = lcu.port
         if not isinstance(port, int) or not 1 <= port <= 65535:
@@ -103,11 +93,9 @@ def client_matches_lcu(identity, lcu):
 
 
 def sample_client(lcu):
-    """None means unavailable, ambiguous, still starting, or waiting for restart."""
     if sys.platform != "win32" or not lcu.ok:
         return None
     try:
-        # Read a fresh phase; cached LCU connection state alone isn't readiness.
         if lcu.get('/lol-gameflow/v1/gameflow-phase', timeout=2, use_cache=False) not in SAFE_PHASES:
             return None
         session = _session_id(os.getpid())
@@ -124,17 +112,11 @@ def sample_client(lcu):
             return None
         paths = _module_paths(process.pid)
         names = {path.name.lower() for path in paths}
-        # Verify the snapshot contains the expected running executable and
-        # Windows loader, rather than interpreting an empty/partial list as failure.
         if not {'leagueclientux.exe', 'ntdll.dll', 'kernel32.dll'} <= names:
             return None
         loaded = 'core.dll' in names
         if not loaded:
-            # Pengu's symlink mode can be reported as version.dll. If Windows
-            # cannot resolve that client-local alias, suppress a failure claim.
             client_dir = Path(process.exe()).parent
-            # A client-local version.dll can be Pengu under an alias, including
-            # paths Windows reports differently through directory junctions.
             try:
                 (client_dir / 'version.dll').lstat()
                 return None
@@ -152,15 +134,6 @@ def sample_client(lcu):
 
 
 class StartupInjectionVerifier(threading.Thread):
-    """One startup decision per Dalia run, taken once.
-
-    Started once the LCU is up. Dalia's plugin connects to the bridge as soon as
-    Pengu loads it into the client, so the verifier waits for that (an OS wait,
-    no polling) and only if it does not happen within the grace takes one
-    module snapshot of the client to decide. An unclear answer (a client still
-    starting, restarting, in a game, ambiguous) never warns.
-    """
-
     def __init__(self, lcu, state, bridge, on_failure, grace: float = CLIENT_GRACE_SECONDS):
         super().__init__(name="StartupInjectionVerifier", daemon=True)
         self.lcu = lcu
@@ -169,7 +142,6 @@ class StartupInjectionVerifier(threading.Thread):
         self.on_failure = on_failure
         self.grace = grace
         self._stop_event = threading.Event()
-        # Set by stop() or the plugin's first connection: either ends the wait
         self._wake = threading.Event()
         on_client_seen = getattr(bridge, "on_client_seen", None)
         if on_client_seen is not None:
@@ -184,7 +156,6 @@ class StartupInjectionVerifier(threading.Thread):
         return self._stop_event.is_set() or self.state.stop
 
     def _client_active(self) -> bool:
-        """Dalia's plugin reached the bridge: it was loaded, whatever came after."""
         return (self.bridge.plugin_ready_event.is_set() or self.bridge.client_seen_event.is_set()
                 or bool(self.bridge.connections))
 
@@ -199,7 +170,6 @@ class StartupInjectionVerifier(threading.Thread):
             self.finished = True
 
     def decide(self) -> bool:
-        """Check the client once; True when it warned."""
         if self._stopped():
             return False
         if self._client_active():
@@ -219,8 +189,6 @@ class StartupInjectionVerifier(threading.Thread):
         if not client_matches_lcu(sample.identity, self.lcu):
             log.info("[Pengu] Startup check: the client checked is not the LCU's; no failure warning.")
             return False
-        # The checks above take seconds: the plugin answering, Dalia stopping or the
-        # client leaving its idle phases meanwhile all cancel the warning
         if self._client_active() or self._stopped() or not self.bridge.is_responsive:
             return False
         if self.lcu.get('/lol-gameflow/v1/gameflow-phase', timeout=2, use_cache=False) not in SAFE_PHASES:

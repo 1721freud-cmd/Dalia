@@ -52,7 +52,6 @@ class FileLoggingTests(unittest.TestCase):
             handler.close()
 
     def test_the_log_file_is_the_one_this_session_writes(self):
-        # The init error dialogs show it (they read a handler the tracer logger does not have)
         self.assertEqual(dalia_logging.get_log_file(), self.log_path)
         self.assertTrue(dalia_logging.get_log_file().is_file())
 

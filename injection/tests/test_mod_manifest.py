@@ -10,9 +10,6 @@ from injection.mods.storage import ModStorageService
 
 
 class UnreadableManifestTests(unittest.TestCase):
-    """An unreadable category manifest looked empty: its mods vanished with
-    no trace, and importing a mod rewrote it with that mod alone"""
-
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
