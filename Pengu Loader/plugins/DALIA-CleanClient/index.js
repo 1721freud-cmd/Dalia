@@ -8,7 +8,7 @@
   .parties-view .invite-info-panel-container,
   .custom-root .parties-invite-info-panel,
   .parties-view .achievement-token-container.empty,
-  .parties-view .lobby-banner.local .position-icons-container,
+  .parties-view .lobby-banner .position-icons-container,
   .lol-social-roster .no-friends,
   .main-navigation-menu-item.menu_item_TFT,
   .main-navigation-menu-item.menu_item_navbar_tft,

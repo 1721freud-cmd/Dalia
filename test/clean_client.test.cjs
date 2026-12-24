@@ -41,7 +41,7 @@ function video(insideHome) {
 
 test("hides the news and the unused tabs, and keeps the other style sheets", () => {
   const env = start();
-  for (const name of ["#activity-center", ".parties-background", "index_loading_div", ".invite-info-panel-container", ".custom-root .parties-invite-info-panel", ".achievement-token-container.empty", ".lobby-banner.local .position-icons-container", ".no-friends", "menu_item_TFT", "menu_item_navbar_demacia"]) assert.ok(env.css.includes(name));
+  for (const name of ["#activity-center", ".parties-background", "index_loading_div", ".invite-info-panel-container", ".custom-root .parties-invite-info-panel", ".achievement-token-container.empty", ".lobby-banner .position-icons-container", ".no-friends", "menu_item_TFT", "menu_item_navbar_demacia"]) assert.ok(env.css.includes(name));
   assert.ok(!env.css.includes("menu_item_navbar_league"));
   assert.strictEqual(env.document.adoptedStyleSheets.length, 2);
 });
