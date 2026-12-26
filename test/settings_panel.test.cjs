@@ -30,6 +30,19 @@ test("what the program does cannot be ticked while it is closed", () => {
   assert.strictEqual(elements["dalia-closed-notice"].style.display, "none");
 });
 
+test("the background's option shows and changes what the client does", () => {
+  const changes = [];
+  const boxes = {};
+  new Function("window", "t", "log", `${cut(plugin("DALIA-SettingsPanel"), "  function appendClientCheckboxes(append)")}; return appendClientCheckboxes;`)(
+    { __daliaBackground: { isMoving: () => true, setMoving: (moving) => changes.push(moving) } }, (text) => text, () => {}
+  )((id) => (boxes[id] = { addEventListener(type, listener) { this[type] = listener; } }));
+  const box = boxes["moving-background-checkbox"];
+  assert.strictEqual(box.checked, true);
+  box.checked = false;
+  box.change();
+  assert.deepStrictEqual(changes, [false]);
+});
+
 test("one Dalia tab is added to the menu on the left", () => {
   const items = [];
   const menu = {

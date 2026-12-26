@@ -505,6 +505,13 @@
   }
 
   function appendClientCheckboxes(append) {
+    const background = window.__daliaBackground;
+    if (background) {
+      const moving = append("moving-background-checkbox", t("Moving background"));
+      moving.checked = background.isMoving();
+      moving.addEventListener("change", () => background.setMoving(moving.checked));
+    }
+
     const client = window.__daliaLightClient;
     if (!client) return;
 

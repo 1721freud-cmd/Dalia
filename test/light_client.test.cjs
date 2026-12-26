@@ -98,8 +98,8 @@ test("every component shares the sheet and keeps its own styles", () => {
 test("looping videos stay still while it is on, videos that end play", () => {
   const env = startLightClient();
   new env.Element().attachShadow({ mode: "open" });
-  const video = (loop) => ({
-    tagName: "VIDEO", loop, paused: false, isConnected: true,
+  const video = (loop, name = "") => ({
+    tagName: "VIDEO", loop, paused: false, isConnected: true, classList: { contains: (other) => other === name },
     pause() { this.paused = true; },
     play() { this.paused = false; return Promise.resolve(); },
   });
@@ -117,6 +117,10 @@ test("looping videos stay still while it is on, videos that end play", () => {
   env.shadow.cb({ target: later });
   runTimers();
   assert.equal(later.paused, true, "also those that start after");
+  const background = video(true, "dalia-background");
+  env.shadow.cb({ target: background });
+  runTimers();
+  assert.equal(background.paused, false, "Dalia's own background keeps moving");
   const ownPause = video(true);
   env.shadow.cb({ target: ownPause });
   ownPause.pause();

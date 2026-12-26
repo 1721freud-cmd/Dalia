@@ -20,7 +20,7 @@ Dalia stays in the system tray, adds its menus to the League client and applies 
 - **Appear offline** to your friends, in League and in the Riot Client.
 - **Auto-accept matches**, one second after they pop up.
 - **Clean client**: no news, no tabs for other games and an uncluttered lobby.
-- **Custom background** across the whole client, blurred outside the home screen so menus are easier to read.
+- **Custom background** across the whole client, moving and blurred so menus are easier to read. It can be stopped.
 - **Light client** and an option to close the client while you play.
 
 ## Download

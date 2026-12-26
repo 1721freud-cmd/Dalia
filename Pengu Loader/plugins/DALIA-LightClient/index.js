@@ -59,7 +59,7 @@
 
   function watchVideos(root) {
     root.addEventListener("playing", ({ target }) => {
-      if (target.tagName !== "VIDEO" || !target.loop) return;
+      if (target.tagName !== "VIDEO" || !target.loop || target.classList.contains("dalia-background")) return;
       loops.add(target);
       setTimeout(updateLoops, 0);
     }, true);
