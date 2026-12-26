@@ -45,4 +45,6 @@ The program is created as a single file, `dist/Dalia.exe`, and as a folder, `dis
 
 ## Legal
 
+Dalia is based on [Rose](https://github.com/Alban1911/Rose) by Alban and Florent, used under the MIT License.
+
 MIT License: see [LICENSE](LICENSE). Dalia is not endorsed by or affiliated with Riot Games. Riot does not allow custom skins that reproduce its own: use it at your own risk.
